@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::delay::DelayLine;
 use crate::error::GraphError;
-use crate::processor::{Gain, PortLayout, Processor};
+use crate::processor::{Gain, PortLayout, ProcessError, Processor};
 use crate::spec::{GraphSpec, NodeId, NodeKind};
 
 /// The signal a graph is compiled for.
@@ -56,15 +56,26 @@ struct Step {
     failure: Option<String>,
 }
 
+/// Why a processor that answered its block is passed through all the same.
+const NOT_FINITE: &str = "its output was not a valid signal (NaN or infinity)";
+
 impl Step {
     fn run(&mut self, output: &mut [f32], frames: usize) {
         let running = self.failure.is_none();
+        // A block of NaN or infinity counts as a failure too: passed on, it
+        // would reach the recognizer as silence or full-scale noise, with
+        // nothing reporting it.
         match self
             .processor
             .as_mut()
             .filter(|_| running)
             .map(|processor| processor.process(frames, &self.input, output))
-        {
+            .map(|result| {
+                result.and_then(|()| match output.iter().all(|sample| sample.is_finite()) {
+                    true => Ok(()),
+                    false => Err(ProcessError(NOT_FINITE.to_string())),
+                })
+            }) {
             Some(Ok(())) => {
                 // Keep what a bypass would pass on, so that if this processor
                 // fails the signal carries on from where it was.

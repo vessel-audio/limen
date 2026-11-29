@@ -8,13 +8,22 @@ use crate::{
 
 const BLOCK: usize = 4;
 
+/// How a fake processor fails.
+#[derive(Clone, Copy)]
+enum Fault {
+    /// It says it failed, as a dead worker does.
+    Error,
+    /// It answers, with NaN for every sample.
+    NotANumber,
+}
+
 /// A mono processor that delays by `frames`, and fails from block
 /// `fail_at` on when it has one.
 struct Delay {
     frames: usize,
     line: DelayLine,
     block: usize,
-    fail_at: Option<usize>,
+    fail_at: Option<(usize, Fault)>,
 }
 
 impl Delay {
@@ -27,12 +36,12 @@ impl Delay {
         })
     }
 
-    fn failing_from(frames: usize, block: usize) -> Box<dyn Processor> {
+    fn failing_from(frames: usize, block: usize, fault: Fault) -> Box<dyn Processor> {
         Box::new(Self {
             frames,
             line: DelayLine::new(frames),
             block: 0,
-            fail_at: Some(block),
+            fail_at: Some((block, fault)),
         })
     }
 }
@@ -53,7 +62,13 @@ impl Processor for Delay {
     fn process(&mut self, _: usize, input: &[f32], output: &mut [f32]) -> Result<(), ProcessError> {
         self.block += 1;
         match self.fail_at {
-            Some(at) if self.block > at => Err(ProcessError("the worker died".to_string())),
+            Some((at, Fault::Error)) if self.block > at => {
+                Err(ProcessError("the worker died".to_string()))
+            }
+            Some((at, Fault::NotANumber)) if self.block > at => {
+                output.fill(f32::NAN);
+                Ok(())
+            }
             Some(_) | None => {
                 output.fill(0.);
                 self.line.add_into(input, output);
@@ -224,7 +239,7 @@ fn parallel_paths_of_different_latency_are_lined_up() {
 #[test]
 fn a_failing_plugin_is_passed_through_on_time_and_reported() {
     let chain = spec(vec![plugin(true)], &[(0, 0, 2, 0), (2, 0, 1, 0)]);
-    let mut graph = compile(&chain, vec![(2, Delay::failing_from(2, 1))]).unwrap();
+    let mut graph = compile(&chain, vec![(2, Delay::failing_from(2, 1, Fault::Error))]).unwrap();
     // The first block is the plugin's own; from the second, the bypass
     // delays by the same two frames and carries on from where it was.
     assert_eq!(
@@ -234,6 +249,28 @@ fn a_failing_plugin_is_passed_through_on_time_and_reported() {
             vec![Failure {
                 node: 2,
                 reason: "the worker died".to_string()
+            }]
+        )
+    );
+}
+
+#[test]
+fn a_plugin_whose_output_is_not_a_number_is_passed_through_on_time_and_reported() {
+    let chain = spec(vec![plugin(true)], &[(0, 0, 2, 0), (2, 0, 1, 0)]);
+    let mut graph = compile(
+        &chain,
+        vec![(2, Delay::failing_from(2, 1, Fault::NotANumber))],
+    )
+    .unwrap();
+    // As with a plugin that says it failed: the signal carries on, two frames
+    // late, rather than turning into NaN, which a recognizer hears as silence.
+    assert_eq!(
+        (run(&mut graph, &RAMP), graph.failures()),
+        (
+            vec![0., 0., 1., 2., 3., 4., 5., 6., 7., 8., 9., 10.],
+            vec![Failure {
+                node: 2,
+                reason: "its output was not a valid signal (NaN or infinity)".to_string()
             }]
         )
     );
