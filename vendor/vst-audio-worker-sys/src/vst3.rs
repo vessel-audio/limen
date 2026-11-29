@@ -1717,6 +1717,12 @@ impl Vst3Plugin {
             self.editor = None;
             self.closed_editor = true;
         }
+        // limen: keep AppKit running with no editor open, so the closing of one
+        // reaches the window server instead of leaving its window on screen.
+        #[cfg(target_os = "macos")]
+        if self.editor.is_none() {
+            crate::editor::pump_app();
+        }
         #[cfg(windows)]
         if let Some(editor) = self.editor.as_mut()
             && let Some(change) = editor.window.take_dpi_change()
