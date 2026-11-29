@@ -880,6 +880,12 @@ impl Vst2Plugin {
                 self.closed = true;
             }
         }
+        // limen: keep AppKit running with no editor open, so the closing of one
+        // reaches the window server instead of leaving its window on screen.
+        #[cfg(target_os = "macos")]
+        if self.editor.is_none() {
+            crate::editor::pump_app();
+        }
     }
     pub fn take_events(&mut self) -> PluginEvents {
         if self.shared.callback.io_pending.load(Ordering::Acquire) {
