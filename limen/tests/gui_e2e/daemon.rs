@@ -314,6 +314,20 @@ async fn connection(stream: UnixStream, daemon: Arc<Mutex<Daemon>>, paths: &Path
                 message: format!("{error:#}"),
             },
         },
+        // No case drives audio routing: the in-process UI tests cover its
+        // pages, and the plugin tests its hosting.
+        v1::Request::AudioLibraryGet
+        | v1::Request::AudioLibraryFolders { .. }
+        | v1::Request::AudioLibraryScan
+        | v1::Request::AudioLibraryAdd { .. }
+        | v1::Request::AudioLibraryRemove { .. }
+        | v1::Request::AudioLibraryRestore
+        | v1::Request::AudioGraphGet
+        | v1::Request::AudioGraphSet { .. }
+        | v1::Request::AudioEditorOpen { .. }
+        | v1::Request::AudioTest { .. } => v1::Reply::Error {
+            message: "the fake daemon has no audio routing".to_string(),
+        },
     };
     send(&mut writer, &reply).await
 }
