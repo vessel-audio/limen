@@ -31,10 +31,12 @@ jobs:
       # worker, so they cover hosting: scanning, state, editor-less processing,
       # and a worker that dies mid-take. The plugin is open source and comes
       # from the binary cache, so CI needs no plugin of its own installed.
+      # ZamCompX2 is stereo, so the fold to mono is covered too. Not ZamEQ2:
+      # its x86-64 build outputs NaN at its default settings.
       - name: Fetch a free VST3 effect
         run: |
           plugins=$(nix build --inputs-from . nixpkgs#zam-plugins --no-link --print-out-paths)
-          echo "TEST_VST3=$plugins/lib/vst3/ZamEQ2.vst3" >> "$GITHUB_ENV"
+          echo "TEST_VST3=$plugins/lib/vst3/ZamCompX2.vst3" >> "$GITHUB_ENV"
       - name: Build the plugin worker
         run: nix develop --command cargo build -p limen-vst-worker
       - name: Run tests against a real VST3 plugin
@@ -44,7 +46,7 @@ jobs:
             LIMEN_TEST_VST3="$TEST_VST3" \
             PLUGIN_GRAPH_TEST_WORKER="$PWD/target/debug/limen-vst-worker" \
             PLUGIN_GRAPH_TEST_VST3="$TEST_VST3" \
-            cargo test -p limen-core -p plugin-graph -- --ignored
+            cargo test --no-fail-fast -p limen-core -p plugin-graph -- --ignored
   gui:
     name: GUI Rust checks
     runs-on: ubuntu-latest
