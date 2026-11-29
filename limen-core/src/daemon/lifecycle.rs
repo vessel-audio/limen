@@ -96,6 +96,10 @@ async fn run_async(
     let (session_report_tx, session_reports) = mpsc::unbounded_channel::<Event>();
     let (projection, snapshots) = Projection::new(&cfg);
     let chains = crate::audio::PluginChains::new(paths.clone(), notify);
+    // The saved rack's plugins start with the daemon, not with its first take,
+    // so a reopened Limen runs the plugins its routing page shows.
+    let starting = chains.clone();
+    tokio::task::spawn_blocking(move || starting.start());
     let (session, levels) =
         SessionHandle::spawn(cfg, backend, meter, session_report_tx, Some(chains.clone()));
     let shortcut_watch = shortcuts.subscribe();

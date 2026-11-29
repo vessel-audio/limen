@@ -345,6 +345,15 @@ impl PluginChains {
         }
     }
 
+    /// Load the saved rack's plugins ahead of any take, as a take loads them,
+    /// for a daemon that has just started: their workers run, so an editor
+    /// opens at once, and the first take does not wait for them. A plugin that
+    /// cannot load shows its problem on the routing page, as after a take.
+    /// Slow while plugins load: call it off the async runtime.
+    pub(crate) fn start(&self) {
+        drop(self.build());
+    }
+
     /// The rack as a graph, with its plugins loaded: their channels decide
     /// how the rack wires them.
     fn compile(&self, rack: &Rack, state: &mut State) -> Result<CompiledGraph, GraphError> {
@@ -841,6 +850,22 @@ mod tests {
         }
         pcm.extend(chain.finish());
         (pcm, chain.failures())
+    }
+
+    /// A daemon that starts with a rack saved runs its plugins before any
+    /// take, as an earlier daemon left them, so their editors can open.
+    #[test]
+    #[ignore = "needs a worker and a plugin"]
+    fn a_saved_rack_s_plugins_run_once_the_daemon_starts() {
+        let bundle = std::env::var("LIMEN_TEST_VST3").expect("LIMEN_TEST_VST3");
+        let paths = scratch("chains-start");
+        registry(paths.clone())
+            .set_graph(plugin_rack_of(bundle))
+            .unwrap();
+        let restarted = registry(paths);
+        let before = restarted.worker_pids().len();
+        restarted.start();
+        assert_eq!((before, restarted.worker_pids().len()), (0, 1));
     }
 
     /// A worker that dies in the middle of a take costs that plugin only: the
