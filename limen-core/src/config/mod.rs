@@ -21,6 +21,7 @@ use crate::shortcut::{Backend, Shortcut};
 mod audio_graph;
 mod endpoint;
 mod keys;
+mod legacy_graph;
 mod network;
 mod options;
 mod plugin_library;
@@ -31,7 +32,7 @@ mod value;
 mod write;
 
 pub(crate) use audio_graph::{
-    delete_plugin_state, load_audio_graph, load_plugin_state, save_audio_graph, save_plugin_state,
+    delete_plugin_state, load_plugin_state, load_rack, save_plugin_state, save_rack,
 };
 pub(crate) use endpoint::{
     check_key_url, check_polish_root, check_polish_url, check_url_parameters, display_url,

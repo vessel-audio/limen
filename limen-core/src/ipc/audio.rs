@@ -1,7 +1,7 @@
 //! What the audio routing requests carry: the plugin library, the routing
 //! graph with the state of its nodes, and a test recording.
 
-use plugin_graph::{GraphSpec, NodeId};
+use plugin_graph::{NodeId, Rack};
 use serde::{Deserialize, Serialize};
 
 /// A plugin class found on this machine.
@@ -69,7 +69,7 @@ impl Default for PluginLibrary {
     }
 }
 
-/// What a node of the saved graph looks like once its plugin is loaded.
+/// What a plugin of the saved routing looks like once it is loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeStatus {
     pub node: NodeId,
@@ -81,10 +81,10 @@ pub struct NodeStatus {
     pub problem: Option<String>,
 }
 
-/// The saved routing graph and the state of each of its nodes.
+/// The saved routing and the state of each of its plugins.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AudioGraphView {
-    pub graph: GraphSpec,
+    pub rack: Rack,
     pub nodes: Vec<NodeStatus>,
 }
 

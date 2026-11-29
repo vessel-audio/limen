@@ -1,31 +1,22 @@
-//! The Audio routing page's state: the graph being edited, and what to ask
-//! of the daemon after each edit. Nothing here touches the window, so the
-//! rules of wiring are tested without one.
+//! The Audio routing page's state: the rack being edited, and what to ask of
+//! the daemon after each edit. Nothing here touches the window, so the rules
+//! of arranging steps are tested without one.
 
 use limen_core::{AudioGraphView, NodeStatus, PluginEntry, TestFiles};
-use plugin_graph::{Edge, GraphSpec, NodeId, NodeKind, NodeSpec, PluginRef, Port, Sidechain};
+use plugin_graph::{Place, PluginRef, Rack, Sidechain, Step, StepId};
 
-use super::geometry::{Side, distance_to_wire, port_point, slots, wire_curve};
 use crate::bridge::AudioRequest;
 
-/// How near a click must be to a wire to select it, in pixels.
-const WIRE_REACH: f32 = 8.;
-/// The range a gain node can be set to, in decibels.
+/// The range a gain step can be set to, in decibels.
 const GAIN_RANGE: std::ops::RangeInclusive<f32> = -24.0..=24.0;
-
-/// What is selected on the canvas.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Selection {
-    Nothing,
-    Node(NodeId),
-    Wire(Edge),
-}
+/// The range a branch's volume can be set to, in decibels.
+const VOLUME_RANGE: std::ops::RangeInclusive<f32> = -48.0..=12.0;
 
 /// What the page tells the user about the last thing they did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
-    /// The wire they tried would feed a node's output back into itself.
-    WouldLoop,
+    /// The group they moved would have gone inside itself.
+    IntoItself,
     /// The daemon refused or failed something.
     Daemon(String),
 }
@@ -38,91 +29,74 @@ pub enum TestState {
     Ready(TestFiles),
 }
 
-/// A node held by the pointer: how far from its corner it was grabbed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Grab {
-    node: NodeId,
-    dx: f32,
-    dy: f32,
-    /// Whether the pointer has carried it anywhere yet.
-    moved: bool,
+/// A step of the rack being dragged, with everything in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dragged(pub StepId);
+
+/// A way of moving a step, offered in its menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    Earlier,
+    Later,
+    /// In parallel with the step before it.
+    ParallelWithPrevious,
+    /// Out of its group, in series after it.
+    IntoSeries,
+    /// In parallel with a dry branch.
+    BlendWithDry,
 }
 
 pub struct RoutingState {
-    /// The graph shown and edited, ahead of the daemon's while a save is in
+    /// The rack shown and edited, ahead of the daemon's while a save is in
     /// flight.
-    pub graph: Option<GraphSpec>,
+    pub rack: Option<Rack>,
     saved: Option<AudioGraphView>,
-    pub selection: Selection,
-    /// An output port that was clicked and waits for an input to wire to.
-    pub wiring: Option<Port>,
+    /// The step last clicked, whose controls stay shown.
+    pub selection: Option<StepId>,
     pub notice: Option<Notice>,
-    /// Whether the list of plugins to add is open.
-    pub palette: bool,
+    /// The drop target under the pointer while something is dragged.
+    pub hovered: Option<Place>,
+    /// The "+" whose picker is open, and where it would put what is picked.
+    /// Two "+" can name the same place, so the menu belongs to the button.
+    pub adding: Option<(String, Place)>,
+    /// The step whose menu is open.
+    pub menu: Option<StepId>,
     pub test: TestState,
-    grab: Option<Grab>,
     next_request: u64,
-    /// The request about the graph that the daemon has not answered. Only
-    /// one goes out at a time, so that saves reach the daemon in the order
-    /// they were made.
+    /// The request about the rack that the daemon has not answered. Only one
+    /// goes out at a time, so that saves reach the daemon in the order they
+    /// were made.
     in_flight: Option<u64>,
-    /// Whether the graph was edited since the request in flight was made.
+    /// Whether the rack was edited since the request in flight was made.
     dirty: bool,
-    /// Whether the graph was asked for since the page was last shown.
+    /// Whether the rack was asked for since the page was last shown.
     asked: bool,
     /// The take, and whether dictation was idle, when the page last asked: a
     /// plugin may have failed in a take that has ended since.
     seen: Option<(u64, bool)>,
-    /// The next node id, which never goes back to one used before.
-    next_node: NodeId,
-    /// How far the canvas is scrolled, in canvas coordinates.
-    pub pan: (f32, f32),
-    /// Which output and which input the add-connection form has picked, as
-    /// positions in [`Self::output_ports`] and [`Self::input_ports`].
-    connect_from: usize,
-    connect_to: usize,
+    /// The next step id, which never goes back to one used before.
+    next_step: StepId,
 }
 
 impl Default for RoutingState {
     fn default() -> Self {
         Self {
-            graph: None,
+            rack: None,
             saved: None,
-            selection: Selection::Nothing,
-            wiring: None,
+            selection: None,
             notice: None,
-            palette: false,
+            hovered: None,
+            adding: None,
+            menu: None,
             test: TestState::Idle,
-            grab: None,
             next_request: 0,
             in_flight: None,
             dirty: false,
             asked: false,
             seen: None,
-            next_node: 0,
-            pan: (0., 0.),
-            connect_from: 0,
-            connect_to: 0,
+            next_step: 0,
         }
     }
-}
-
-/// Whether following the wires from `start` reaches `goal`.
-fn reaches(graph: &GraphSpec, start: NodeId, goal: NodeId) -> bool {
-    let mut seen = vec![start];
-    let mut stack = vec![start];
-    while let Some(node) = stack.pop() {
-        if node == goal {
-            return true;
-        }
-        for edge in graph.edges.iter().filter(|edge| edge.from.node == node) {
-            if !seen.contains(&edge.to.node) {
-                seen.push(edge.to.node);
-                stack.push(edge.to.node);
-            }
-        }
-    }
-    false
 }
 
 impl RoutingState {
@@ -131,7 +105,7 @@ impl RoutingState {
         self.next_request
     }
 
-    /// Called as the page is drawn: ask for the graph each time the page is
+    /// Called as the page is drawn: ask for the rack each time the page is
     /// shown, so what it shows is what the daemon has.
     pub fn follow(
         &mut self,
@@ -157,28 +131,38 @@ impl RoutingState {
             }
             (false, true) => {
                 self.asked = false;
-                self.wiring = None;
-                self.palette = false;
+                self.hovered = None;
+                self.adding = None;
+                self.menu = None;
                 None
             }
             (true, true) | (false, false) => None,
         }
     }
 
-    /// Ask for the graph again after it could not be read.
+    /// Ask for the rack again after it could not be read.
     pub fn retry(&mut self) {
         self.asked = false;
         self.notice = None;
     }
 
-    /// What the daemon says of `node`.
-    pub fn status(&self, node: NodeId) -> Option<&NodeStatus> {
+    /// Start over with an empty rack, as when the saved routing cannot be
+    /// read; the daemon keeps the old file beside the new one.
+    pub fn reset(&mut self) -> Option<AudioRequest> {
+        self.rack = Some(Rack::default());
+        self.selection = None;
+        self.notice = None;
+        self.commit()
+    }
+
+    /// What the daemon says of the plugin at `node`.
+    pub fn status(&self, node: StepId) -> Option<&NodeStatus> {
         self.saved
             .as_ref()
             .and_then(|view| view.nodes.iter().find(|status| status.node == node))
     }
 
-    /// The daemon's answer to a read or a save of the graph. Returns the save
+    /// The daemon's answer to a read or a save of the rack. Returns the save
     /// of what was edited meanwhile, if anything was.
     pub fn graph_reply(
         &mut self,
@@ -194,7 +178,7 @@ impl RoutingState {
             Ok(view) => {
                 // Edits made since go on top of what the daemon has now.
                 if !edited {
-                    self.graph = Some(view.graph.clone());
+                    self.rack = Some(view.rack.clone());
                 }
                 self.saved = Some(view);
                 self.notice = None;
@@ -208,7 +192,7 @@ impl RoutingState {
                 // Show what the daemon has, not the edit it refused, and
                 // drop what was piled on top of it.
                 if let Some(view) = &self.saved {
-                    self.graph = Some(view.graph.clone());
+                    self.rack = Some(view.rack.clone());
                 }
                 None
             }
@@ -236,105 +220,142 @@ impl RoutingState {
         self.asked = false;
     }
 
-    /// Send the edited graph to the daemon, or, while an earlier request is
+    /// Send the edited rack to the daemon, or, while an earlier request is
     /// still out, remember to once it is answered.
     fn commit(&mut self) -> Option<AudioRequest> {
-        let graph = self.graph.clone()?;
+        let rack = self.rack.clone()?;
         if self.in_flight.is_some() {
             self.dirty = true;
             return None;
         }
         let id = self.next_id();
         self.in_flight = Some(id);
-        Some(AudioRequest::Set { id, graph })
+        Some(AudioRequest::Set { id, rack })
     }
 
-    fn add_node(&mut self, kind: NodeKind) -> Option<AudioRequest> {
-        let graph = self.graph.as_mut()?;
-        let id = graph
-            .nodes
-            .iter()
-            .map(|node| node.id + 1)
-            .max()
-            .unwrap_or(0)
-            .max(self.next_node);
-        self.next_node = id + 1;
-        let placed = graph.nodes.len().saturating_sub(2);
-        graph.nodes.push(NodeSpec {
-            id,
-            kind,
-            x: 210. + 30. * (placed % 5) as f32,
-            y: 90. + 70. * (placed % 4) as f32,
-        });
-        self.selection = Selection::Node(id);
-        self.palette = false;
-        self.commit()
-    }
-
-    pub fn add_plugin(&mut self, entry: &PluginEntry) -> Option<AudioRequest> {
-        self.add_node(NodeKind::Plugin(PluginRef {
-            path: entry.path.clone(),
-            class_id: entry.class_id.clone(),
-            name: entry.name.clone(),
-            enabled: true,
-            sidechain: Sidechain::Off,
-        }))
-    }
-
-    pub fn add_gain(&mut self) -> Option<AudioRequest> {
-        self.add_node(NodeKind::Gain { db: 0. })
-    }
-
-    /// Remove a node and the wires to it. The input and the output stay.
-    pub fn remove_node(&mut self, node: NodeId) -> Option<AudioRequest> {
-        let graph = self.graph.as_mut()?;
-        let removable = graph.nodes.iter().any(|candidate| {
-            candidate.id == node
-                && match candidate.kind {
-                    NodeKind::Gain { .. } | NodeKind::Plugin(_) => true,
-                    NodeKind::Input | NodeKind::Output => false,
-                }
-        });
-        if !removable {
-            return None;
-        }
-        graph.nodes.retain(|candidate| candidate.id != node);
-        graph
-            .edges
-            .retain(|edge| edge.from.node != node && edge.to.node != node);
-        self.selection = Selection::Nothing;
-        self.wiring = None;
-        self.commit()
-    }
-
-    fn edit_node(
+    /// Change the rack with `edit`, and save it when the edit was made.
+    fn edit<T>(
         &mut self,
-        node: NodeId,
-        edit: impl FnOnce(&mut NodeKind),
+        edit: impl FnOnce(&mut Rack) -> Result<T, plugin_graph::EditError>,
     ) -> Option<AudioRequest> {
-        let target = self
-            .graph
-            .as_mut()?
-            .nodes
-            .iter_mut()
-            .find(|candidate| candidate.id == node)?;
-        edit(&mut target.kind);
-        self.commit()
+        let rack = self.rack.as_mut()?;
+        match edit(rack) {
+            Ok(_) => {
+                self.notice = None;
+                self.commit()
+            }
+            Err(plugin_graph::EditError::IntoItself) => {
+                self.notice = Some(Notice::IntoItself);
+                None
+            }
+            Err(plugin_graph::EditError::NoStep(_) | plugin_graph::EditError::NoPlace) => None,
+        }
     }
 
-    /// Turn a plugin on or off; off passes its main input through.
-    pub fn toggle_enabled(&mut self, node: NodeId) -> Option<AudioRequest> {
-        self.edit_node(node, |kind| {
-            if let NodeKind::Plugin(plugin) = kind {
+    /// An id for a new step, never one used before.
+    fn fresh_step(&mut self) -> Option<StepId> {
+        let id = (self.rack.as_ref()?.max_id() + 1).max(self.next_step);
+        self.next_step = id + 1;
+        Some(id)
+    }
+
+    fn new_plugin(&mut self, entry: &PluginEntry) -> Option<Step> {
+        Some(Step::Plugin {
+            id: self.fresh_step()?,
+            plugin: PluginRef {
+                path: entry.path.clone(),
+                class_id: entry.class_id.clone(),
+                name: entry.name.clone(),
+                enabled: true,
+                sidechain: Sidechain::Off,
+            },
+        })
+    }
+
+    /// Put a new step at `place`, select it, and close the menu it came from.
+    fn put(&mut self, step: Step, place: Place) -> Option<AudioRequest> {
+        self.selection = Some(step.id());
+        self.adding = None;
+        self.edit(|rack| rack.insert(step, place))
+    }
+
+    /// Add a plugin from the list at `place`.
+    pub fn insert_plugin(&mut self, place: Place, entry: &PluginEntry) -> Option<AudioRequest> {
+        let step = self.new_plugin(entry)?;
+        self.put(step, place)
+    }
+
+    /// Add a gain at `place`.
+    pub fn insert_gain(&mut self, place: Place) -> Option<AudioRequest> {
+        let step = Step::Gain {
+            id: self.fresh_step()?,
+            db: 0.,
+        };
+        self.put(step, place)
+    }
+
+    /// Something was let go over the drop target `place`.
+    pub fn drop_at(&mut self, dragged: &Dragged, place: Place) -> Option<AudioRequest> {
+        let Dragged(id) = *dragged;
+        self.hovered = None;
+        self.selection = Some(id);
+        self.edit(|rack| rack.move_step(id, place))
+    }
+
+    /// Where `how` would take the step `id`, if anywhere.
+    pub fn place_for(&self, id: StepId, how: Move) -> Option<Place> {
+        let rack = self.rack.as_ref()?;
+        match how {
+            Move::Earlier => rack.earlier(id),
+            Move::Later => rack.later(id),
+            Move::ParallelWithPrevious => rack.parallel_with_previous(id),
+            Move::IntoSeries => rack.out_of_group(id),
+            // Any step can be blended; this names the step itself.
+            Move::BlendWithDry => rack.step(id).map(|_| Place::ParallelWith(id)),
+        }
+    }
+
+    /// Move the step `id` as `how` says.
+    pub fn move_step(&mut self, id: StepId, how: Move) -> Option<AudioRequest> {
+        let place = self.place_for(id, how)?;
+        self.selection = Some(id);
+        self.menu = None;
+        match how {
+            Move::BlendWithDry => self.edit(|rack| rack.blend_with_dry(id)),
+            Move::Earlier | Move::Later | Move::ParallelWithPrevious | Move::IntoSeries => {
+                self.edit(|rack| rack.move_step(id, place))
+            }
+        }
+    }
+
+    /// Take the step `id` out, with everything in it.
+    pub fn remove(&mut self, id: StepId) -> Option<AudioRequest> {
+        self.selection = self.selection.filter(|selected| *selected != id);
+        self.menu = None;
+        self.edit(|rack| rack.remove(id))
+    }
+
+    fn edit_step(&mut self, id: StepId, edit: impl FnOnce(&mut Step)) -> Option<AudioRequest> {
+        self.edit(|rack| {
+            rack.step_mut(id)
+                .map(edit)
+                .ok_or(plugin_graph::EditError::NoStep(id))
+        })
+    }
+
+    /// Turn a plugin on or off; off passes its signal through.
+    pub fn toggle_enabled(&mut self, id: StepId) -> Option<AudioRequest> {
+        self.edit_step(id, |step| {
+            if let Step::Plugin { plugin, .. } = step {
                 plugin.enabled = !plugin.enabled;
             }
         })
     }
 
-    /// Turn a plugin's side-chain input on or off.
-    pub fn toggle_sidechain(&mut self, node: NodeId) -> Option<AudioRequest> {
-        self.edit_node(node, |kind| {
-            if let NodeKind::Plugin(plugin) = kind {
+    /// Key a plugin's side-chain from the microphone, or stop keying it.
+    pub fn toggle_sidechain(&mut self, id: StepId) -> Option<AudioRequest> {
+        self.edit_step(id, |step| {
+            if let Step::Plugin { plugin, .. } = step {
                 plugin.sidechain = match plugin.sidechain {
                     Sidechain::Off => Sidechain::On,
                     Sidechain::On => Sidechain::Off,
@@ -343,197 +364,34 @@ impl RoutingState {
         })
     }
 
-    /// Change a gain node's level by `decibels`.
-    pub fn nudge_gain(&mut self, node: NodeId, decibels: f32) -> Option<AudioRequest> {
-        self.edit_node(node, |kind| {
-            if let NodeKind::Gain { db } = kind {
+    /// Change a gain step's level by `decibels`.
+    pub fn nudge_gain(&mut self, id: StepId, decibels: f32) -> Option<AudioRequest> {
+        self.edit_step(id, |step| {
+            if let Step::Gain { db, .. } = step {
                 *db = (*db + decibels).clamp(*GAIN_RANGE.start(), *GAIN_RANGE.end());
             }
         })
     }
 
-    /// An output port was clicked: it starts a wire, or stops the one it
-    /// started.
-    pub fn click_output(&mut self, port: Port) {
-        self.wiring = match self.wiring {
-            Some(started) if started == port => None,
-            Some(_) | None => Some(port),
+    /// Change a branch's volume by `decibels`.
+    pub fn nudge_volume(
+        &mut self,
+        group: StepId,
+        branch: usize,
+        decibels: f32,
+    ) -> Option<AudioRequest> {
+        let now = match self.rack.as_ref()?.step(group)? {
+            Step::Parallel { branches, .. } => branches.get(branch)?.volume_db,
+            Step::Plugin { .. } | Step::Gain { .. } => return None,
         };
-        self.selection = Selection::Nothing;
+        let db = (now + decibels).clamp(*VOLUME_RANGE.start(), *VOLUME_RANGE.end());
+        self.edit(|rack| rack.set_volume(group, branch, db))
     }
 
-    /// An input port was clicked: it ends the wire that was started.
-    pub fn click_input(&mut self, port: Port) -> Option<AudioRequest> {
-        let from = self.wiring.take()?;
-        let graph = self.graph.as_mut()?;
-        let edge = Edge { from, to: port };
-        if graph.edges.contains(&edge) {
-            return None;
-        }
-        if from.node == port.node || reaches(graph, port.node, from.node) {
-            self.notice = Some(Notice::WouldLoop);
-            return None;
-        }
-        graph.edges.push(edge);
-        self.selection = Selection::Wire(edge);
-        self.notice = None;
-        self.commit()
-    }
-
-    pub fn remove_wire(&mut self, edge: Edge) -> Option<AudioRequest> {
-        let graph = self.graph.as_mut()?;
-        graph.edges.retain(|candidate| *candidate != edge);
-        self.selection = Selection::Nothing;
-        self.commit()
-    }
-
-    /// The wire nearest `point` on the canvas, if one is near enough.
-    pub fn wire_at(&self, point: (f32, f32)) -> Option<Edge> {
-        let graph = self.graph.as_ref()?;
-        let node = |id: NodeId| graph.nodes.iter().find(|node| node.id == id);
-        graph
-            .edges
-            .iter()
-            .filter_map(|edge| {
-                let from = port_point(
-                    node(edge.from.node)?,
-                    Side::Output,
-                    usize::from(edge.from.port),
-                );
-                let to = port_point(node(edge.to.node)?, Side::Input, usize::from(edge.to.port));
-                Some((*edge, distance_to_wire(wire_curve(from, to), point)))
-            })
-            .filter(|(_, distance)| *distance <= WIRE_REACH)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(edge, _)| edge)
-    }
-
-    /// A click on the canvas itself: select the wire under it, or nothing.
-    pub fn click_canvas(&mut self, point: (f32, f32)) {
-        self.wiring = None;
-        self.selection = match self.wire_at(point) {
-            Some(edge) => Selection::Wire(edge),
-            None => Selection::Nothing,
-        };
-    }
-
-    /// A node was grabbed at `point`, in canvas coordinates.
-    pub fn begin_drag(&mut self, node: NodeId, point: (f32, f32)) {
-        let Some(found) = self
-            .graph
-            .as_ref()
-            .and_then(|graph| graph.nodes.iter().find(|candidate| candidate.id == node))
-        else {
-            return;
-        };
-        self.grab = Some(Grab {
-            node,
-            dx: point.0 - found.x,
-            dy: point.1 - found.y,
-            moved: false,
-        });
-        self.selection = Selection::Node(node);
-    }
-
-    /// The pointer moved to `point` while a node is held.
-    pub fn drag_to(&mut self, point: (f32, f32)) {
-        let (Some(grab), Some(graph)) = (self.grab, self.graph.as_mut()) else {
-            return;
-        };
-        self.grab = Some(Grab {
-            moved: true,
-            ..grab
-        });
-        if let Some(node) = graph.nodes.iter_mut().find(|node| node.id == grab.node) {
-            node.x = (point.0 - grab.dx).max(0.);
-            node.y = (point.1 - grab.dy).max(0.);
-        }
-    }
-
-    /// The node was let go: save where it ended up, if it went anywhere.
-    pub fn end_drag(&mut self) -> Option<AudioRequest> {
-        match self.grab.take()?.moved {
-            true => self.commit(),
-            false => None,
-        }
-    }
-
-    /// Remove what is selected: a wire, or a node that can be removed.
-    pub fn remove_selected(&mut self) -> Option<AudioRequest> {
-        match self.selection {
-            Selection::Wire(edge) => self.remove_wire(edge),
-            Selection::Node(node) => self.remove_node(node),
-            Selection::Nothing => None,
-        }
-    }
-
-    /// Scroll the canvas by `delta` canvas pixels, never past its origin.
-    pub fn scroll_by(&mut self, delta: (f32, f32)) {
-        self.pan = (
-            (self.pan.0 + delta.0).max(0.),
-            (self.pan.1 + delta.1).max(0.),
-        );
-    }
-
-    /// Every output channel of the graph, in the order the form offers them.
-    pub fn output_ports(&self) -> Vec<Port> {
-        self.ports(Side::Output)
-    }
-
-    /// Every input channel of the graph, in the order the form offers them.
-    pub fn input_ports(&self) -> Vec<Port> {
-        self.ports(Side::Input)
-    }
-
-    fn ports(&self, side: Side) -> Vec<Port> {
-        let Some(graph) = &self.graph else {
-            return Vec::new();
-        };
-        graph
-            .nodes
-            .iter()
-            .flat_map(|node| {
-                let size = slots(node, self.status(node.id));
-                let count = match side {
-                    Side::Input => size.inputs,
-                    Side::Output => size.outputs,
-                };
-                (0..count).map(move |port| Port {
-                    node: node.id,
-                    port: port as u16,
-                })
-            })
-            .collect()
-    }
-
-    /// The output the form has picked.
-    pub fn picked_output(&self) -> Option<Port> {
-        let ports = self.output_ports();
-        ports.get(self.connect_from % ports.len().max(1)).copied()
-    }
-
-    /// The input the form has picked.
-    pub fn picked_input(&self) -> Option<Port> {
-        let ports = self.input_ports();
-        ports.get(self.connect_to % ports.len().max(1)).copied()
-    }
-
-    /// Pick the next output in the form.
-    pub fn next_output(&mut self) {
-        self.connect_from = (self.connect_from + 1) % self.output_ports().len().max(1);
-    }
-
-    /// Pick the next input in the form.
-    pub fn next_input(&mut self) {
-        self.connect_to = (self.connect_to + 1) % self.input_ports().len().max(1);
-    }
-
-    /// Wire the picked output to the picked input, under the same rules as
-    /// clicking them on the canvas.
-    pub fn connect_picked(&mut self) -> Option<AudioRequest> {
-        let (from, to) = (self.picked_output()?, self.picked_input()?);
-        self.wiring = Some(from);
-        self.click_input(to)
+    /// Take a branch out of its group, with its steps.
+    pub fn remove_branch(&mut self, group: StepId, branch: usize) -> Option<AudioRequest> {
+        self.selection = None;
+        self.edit(|rack| rack.remove_branch(group, branch))
     }
 
     pub fn record_test(&mut self, seconds: u32) -> Option<AudioRequest> {
@@ -551,65 +409,74 @@ impl RoutingState {
 
 #[cfg(test)]
 mod tests {
-    use limen_core::AudioGraphView;
-    use plugin_graph::{Edge, GraphSpec, NodeKind, Port};
+    use limen_core::{AudioGraphView, PluginEntry};
+    use plugin_graph::{Branch, ChainRef, Place, PluginRef, Rack, Sidechain, Step};
 
-    use super::{Notice, RoutingState, Selection};
+    use super::{Dragged, Move, Notice, RoutingState};
     use crate::bridge::AudioRequest;
 
-    fn port(node: u32) -> Port {
-        Port { node, port: 0 }
-    }
-
-    fn view_of(graph: GraphSpec) -> AudioGraphView {
+    fn view_of(rack: Rack) -> AudioGraphView {
         AudioGraphView {
-            graph,
+            rack,
             nodes: vec![],
         }
     }
 
-    /// A state that has read the default graph from the daemon.
-    fn loaded() -> RoutingState {
+    fn entry(name: &str) -> PluginEntry {
+        PluginEntry {
+            path: format!("/plugins/{name}.vst3"),
+            class_id: "00ff".to_string(),
+            name: name.to_string(),
+            vendor: "Acme".to_string(),
+            category: "Fx".to_string(),
+            effect: true,
+        }
+    }
+
+    fn plugin(id: u32, name: &str) -> Step {
+        Step::Plugin {
+            id,
+            plugin: PluginRef {
+                path: format!("/plugins/{name}.vst3"),
+                class_id: "00ff".to_string(),
+                name: name.to_string(),
+                enabled: true,
+                sidechain: Sidechain::Off,
+            },
+        }
+    }
+
+    /// A state that has read `rack` from the daemon.
+    fn loaded(rack: Rack) -> RoutingState {
         let mut state = RoutingState::default();
         let Some(AudioRequest::Get { id }) = state.follow(true, None) else {
-            panic!("the page asks for the graph when shown");
+            panic!("the page asks for the rack when shown");
         };
-        state.graph_reply(id, Ok(view_of(GraphSpec::passthrough())));
+        state.graph_reply(id, Ok(view_of(rack)));
         state
     }
 
-    /// Let the daemon save what `request` asks, and return the graph it was
-    /// asked to save, with whatever the state sent in reply to the answer.
-    fn saved(
-        state: &mut RoutingState,
-        request: Option<AudioRequest>,
-    ) -> Option<(GraphSpec, Option<AudioRequest>)> {
+    /// In series at the end of the rack.
+    fn end(state: &RoutingState) -> Place {
+        Place::Series {
+            chain: ChainRef::Main,
+            index: state.rack.as_ref().map_or(0, |rack| rack.steps.len()),
+        }
+    }
+
+    /// Let the daemon save what `request` asks, and return the rack.
+    fn saved(state: &mut RoutingState, request: Option<AudioRequest>) -> Option<Rack> {
         match request {
-            Some(AudioRequest::Set { id, graph }) => {
-                let next = state.graph_reply(id, Ok(view_of(graph.clone())));
-                Some((graph, next))
+            Some(AudioRequest::Set { id, rack }) => {
+                state.graph_reply(id, Ok(view_of(rack.clone())));
+                Some(rack)
             }
             Some(_) | None => None,
         }
     }
 
-    /// Add a gain node (id 2) with no wires, as the page does.
-    fn with_gain() -> (RoutingState, GraphSpec) {
-        let mut state = loaded();
-        let request = state.add_gain();
-        let (graph, _) = saved(&mut state, request).unwrap();
-        (state, graph)
-    }
-
-    /// Wire `from` to `to` by clicking, and let the daemon save it.
-    fn wired(state: &mut RoutingState, from: u32, to: u32) {
-        state.click_output(port(from));
-        let request = state.click_input(port(to));
-        saved(state, request).unwrap();
-    }
-
     #[test]
-    fn the_graph_is_asked_for_once_each_time_the_page_is_shown() {
+    fn the_rack_is_asked_for_once_each_time_the_page_is_shown() {
         let mut state = RoutingState::default();
         let asked = [
             state.follow(true, None),
@@ -620,11 +487,11 @@ mod tests {
         .map(|request| request.is_some());
         // The second showing waits for the first request's answer.
         assert_eq!(asked, [true, false, false, false]);
-        state.graph_reply(1, Ok(view_of(GraphSpec::passthrough())));
+        state.graph_reply(1, Ok(view_of(Rack::default())));
         // Once answered, a take that ends makes it ask again, and nothing else.
         let steady = state.follow(true, Some((1, true)));
         let reasked = state.follow(true, Some((1, true)));
-        state.graph_reply(2, Ok(view_of(GraphSpec::passthrough())));
+        state.graph_reply(2, Ok(view_of(Rack::default())));
         let after_take = state.follow(true, Some((2, true)));
         assert_eq!(
             (steady.is_some(), reasked.is_some(), after_take.is_some()),
@@ -633,194 +500,194 @@ mod tests {
     }
 
     #[test]
-    fn clicking_an_output_and_then_an_input_wires_them() {
-        let (mut state, mut expected) = with_gain();
-        state.click_output(port(0));
-        let request = state.click_input(port(2));
-        expected.edges.push(Edge {
-            from: port(0),
-            to: port(2),
+    fn plugins_added_from_the_menu_go_where_it_was_opened_under_ids_never_used_again() {
+        let mut state = loaded(Rack::default());
+        let request = state.insert_plugin(end(&state), &entry("Gate"));
+        saved(&mut state, request).unwrap();
+        let request = state.remove(2);
+        saved(&mut state, request).unwrap();
+        let request = state.insert_plugin(end(&state), &entry("Eq"));
+        let eq = saved(&mut state, request);
+        state.adding = Some(("add-end".to_string(), end(&state)));
+        let request = state.insert_plugin(end(&state), &entry("Comp"));
+        let both = saved(&mut state, request);
+        assert_eq!(
+            (eq, both, state.selection, state.adding),
+            (
+                Some(Rack {
+                    steps: vec![plugin(3, "Eq")]
+                }),
+                Some(Rack {
+                    steps: vec![plugin(3, "Eq"), plugin(4, "Comp")]
+                }),
+                Some(4),
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn a_plugin_added_beside_another_runs_in_parallel_and_dragged_out_runs_in_series_again() {
+        let mut state = loaded(Rack {
+            steps: vec![plugin(2, "Gate")],
         });
-        let (graph, _) = saved(&mut state, request).unwrap();
+        let request = state.insert_plugin(Place::ParallelWith(2), &entry("Eq"));
+        let grouped = saved(&mut state, request);
+        let request = state.drop_at(
+            &Dragged(3),
+            Place::Series {
+                chain: ChainRef::Main,
+                index: 1,
+            },
+        );
         assert_eq!(
-            (graph, state.wiring, state.selection),
-            (expected.clone(), None, Selection::Wire(expected.edges[1]))
+            (grouped, saved(&mut state, request)),
+            (
+                Some(Rack {
+                    steps: vec![Step::Parallel {
+                        id: 4,
+                        branches: vec![
+                            Branch::of(vec![plugin(2, "Gate")]),
+                            Branch::of(vec![plugin(3, "Eq")])
+                        ]
+                    }]
+                }),
+                Some(Rack {
+                    steps: vec![plugin(2, "Gate"), plugin(3, "Eq")]
+                }),
+            )
         );
     }
 
     #[test]
-    fn a_wire_that_would_loop_back_or_repeat_is_refused() {
-        let (mut state, _) = with_gain();
-        wired(&mut state, 0, 2);
-        wired(&mut state, 2, 1);
-        let wired_graph = state.graph.clone().unwrap();
-        state.click_output(port(2));
-        let looped = state.click_input(port(2));
-        let loop_notice = state.notice.clone();
-        state.click_output(port(0));
-        let repeated = state.click_input(port(2));
+    fn a_steps_menu_moves_it_and_offers_only_moves_that_go_somewhere() {
+        let mut state = loaded(Rack {
+            steps: vec![plugin(2, "Gate"), plugin(3, "Eq")],
+        });
+        let first = [Move::Earlier, Move::ParallelWithPrevious, Move::IntoSeries]
+            .map(|how| state.place_for(2, how));
+        let request = state.move_step(3, Move::ParallelWithPrevious);
+        let grouped = saved(&mut state, request);
+        let request = state.move_step(3, Move::IntoSeries);
+        let back = saved(&mut state, request);
+        let request = state.move_step(3, Move::BlendWithDry);
+        let blended = saved(&mut state, request);
         assert_eq!(
-            (looped, loop_notice, repeated, state.graph.unwrap()),
-            (None, Some(Notice::WouldLoop), None, wired_graph)
+            (first, grouped.map(|rack| rack.steps.len()), back, blended),
+            (
+                [None, None, None],
+                Some(1),
+                Some(Rack {
+                    steps: vec![plugin(2, "Gate"), plugin(3, "Eq")]
+                }),
+                Some(Rack {
+                    steps: vec![
+                        plugin(2, "Gate"),
+                        Step::Parallel {
+                            id: 4,
+                            branches: vec![Branch::of(vec![plugin(3, "Eq")]), Branch::of(vec![])]
+                        }
+                    ]
+                }),
+            )
         );
     }
 
     #[test]
-    fn removing_a_node_removes_its_wires_but_never_the_endpoints() {
-        let (mut state, _) = with_gain();
-        wired(&mut state, 0, 2);
-        wired(&mut state, 2, 1);
-        let endpoint = state.remove_node(0);
-        let request = state.remove_node(2);
-        let removed = saved(&mut state, request).map(|(graph, _)| graph);
-        // Back to the default graph, whose own wire from input to output
-        // was never touched.
-        assert_eq!((endpoint, removed), (None, Some(GraphSpec::passthrough())));
+    fn a_group_dropped_inside_itself_is_refused_with_a_notice() {
+        let nested = Rack {
+            steps: vec![Step::Parallel {
+                id: 5,
+                branches: vec![Branch::of(vec![plugin(2, "Gate")]), Branch::of(vec![])],
+            }],
+        };
+        let mut state = loaded(nested.clone());
+        let request = state.drop_at(&Dragged(5), Place::ParallelWith(2));
+        assert_eq!(
+            (request, state.notice, state.rack),
+            (None, Some(Notice::IntoItself), Some(nested))
+        );
     }
 
     #[test]
     fn edits_made_while_a_save_is_out_wait_and_go_as_one_save_after_it() {
-        let mut state = loaded();
-        let first = state.add_gain();
+        let mut state = loaded(Rack::default());
+        let first = state.insert_gain(end(&state));
         let (second, third) = (state.nudge_gain(2, 3.), state.nudge_gain(2, 2.));
-        let Some(AudioRequest::Set { id, graph }) = first else {
+        let Some(AudioRequest::Set { id, rack }) = first else {
             panic!("the first edit is saved at once");
         };
         // A reply to a request nobody is waiting for changes nothing.
         let stale = state.graph_reply(id + 100, Err("old".to_string()));
-        let follow = state.graph_reply(id, Ok(view_of(graph)));
-        let mut expected = GraphSpec::passthrough();
-        expected.nodes.push(plugin_graph::NodeSpec {
-            id: 2,
-            kind: NodeKind::Gain { db: 5. },
-            x: 210.,
-            y: 90.,
-        });
+        let follow = state.graph_reply(id, Ok(view_of(rack)));
         assert_eq!(
             (
                 second,
                 third,
                 stale,
                 follow.map(|next| match next {
-                    AudioRequest::Set { graph, .. } => graph,
+                    AudioRequest::Set { rack, .. } => rack,
                     other => panic!("{other:?}"),
                 })
             ),
-            (None, None, None, Some(expected))
+            (
+                None,
+                None,
+                None,
+                Some(Rack {
+                    steps: vec![Step::Gain { id: 2, db: 5. }]
+                })
+            )
         );
     }
 
     #[test]
     fn a_refused_save_shows_what_the_daemon_has_and_drops_what_was_piled_on_it() {
-        let mut state = loaded();
-        let Some(AudioRequest::Set { id, .. }) = state.add_gain() else {
+        let mut state = loaded(Rack::default());
+        let Some(AudioRequest::Set { id, .. }) = state.insert_gain(end(&state)) else {
             panic!("an edit is saved with Set");
         };
         state.nudge_gain(2, 3.);
         let follow = state.graph_reply(id, Err("a plugin did not load".to_string()));
         assert_eq!(
-            (follow, state.graph, state.notice),
+            (follow, state.rack, state.notice),
             (
                 None,
-                Some(GraphSpec::passthrough()),
+                Some(Rack::default()),
                 Some(Notice::Daemon("a plugin did not load".to_string()))
             )
         );
     }
 
     #[test]
-    fn a_node_id_is_not_used_again_after_its_node_is_removed() {
-        let (mut state, _) = with_gain();
-        let request = state.remove_node(2);
-        saved(&mut state, request).unwrap();
-        let request = state.add_gain();
-        let (graph, _) = saved(&mut state, request).unwrap();
-        assert_eq!(graph.nodes.last().map(|node| node.id), Some(3));
-    }
-
-    #[test]
-    fn a_dragged_node_is_saved_where_it_was_let_go() {
-        let (mut state, _) = with_gain();
-        let node = state.graph.as_ref().unwrap().nodes[2].clone();
-        state.begin_drag(2, (node.x + 10., node.y + 5.));
-        state.drag_to((500., 300.));
-        let moved = state.graph.clone().unwrap().nodes[2].clone();
-        let request = state.end_drag();
-        let saved_node = saved(&mut state, request).map(|(graph, _)| graph.nodes[2].clone());
-        assert_eq!(
-            (
-                moved.x,
-                moved.y,
-                saved_node.map(|node| (node.x, node.y)),
-                state.end_drag()
-            ),
-            (490., 295., Some((490., 295.)), None)
-        );
-        assert!(matches!(moved.kind, NodeKind::Gain { .. }));
-    }
-
-    #[test]
-    fn a_node_that_was_only_clicked_is_not_saved() {
-        let (mut state, _) = with_gain();
-        state.begin_drag(2, (230., 100.));
-        assert_eq!(state.end_drag(), None);
-    }
-
-    #[test]
-    fn the_selected_wire_or_node_is_removed_and_the_canvas_scrolls_no_further_back_than_its_origin()
-    {
-        let (mut state, _) = with_gain();
-        wired(&mut state, 0, 2);
-        let wire = Edge {
-            from: port(0),
-            to: port(2),
-        };
-        state.selection = Selection::Wire(wire);
-        let request = state.remove_selected();
-        let without_wire = saved(&mut state, request).map(|(graph, _)| graph.edges.len());
-        state.selection = Selection::Node(2);
-        let request = state.remove_selected();
-        let without_node = saved(&mut state, request).map(|(graph, _)| graph.nodes.len());
-        state.scroll_by((30., 10.));
-        state.scroll_by((-100., -4.));
-        assert_eq!(
-            (
-                without_wire,
-                without_node,
-                state.remove_selected(),
-                state.pan
-            ),
-            (Some(1), Some(2), None, (0., 6.))
-        );
-    }
-
-    #[test]
-    fn the_connection_form_picks_ports_and_wires_them_under_the_same_rules() {
-        let (mut state, mut expected) = with_gain();
-        // Outputs: the microphone's, then the gain's. Inputs: the gain's, then
-        // the recognizer's.
-        let outputs = state.output_ports();
-        let inputs = state.input_ports();
-        state.next_output();
-        let from = state.picked_output();
-        let to = state.picked_input();
-        let request = state.connect_picked();
-        expected.edges.push(Edge {
-            from: port(2),
-            to: port(1),
+    fn a_branch_volume_stays_in_its_range_and_removing_a_branch_turns_the_group_back_into_series() {
+        let mut state = loaded(Rack {
+            steps: vec![Step::Parallel {
+                id: 5,
+                branches: vec![Branch::of(vec![plugin(2, "Gate")]), Branch::of(vec![])],
+            }],
         });
-        let (graph, _) = saved(&mut state, request).unwrap();
-        // The same wire again is a repeat, which is not saved.
-        let repeated = state.connect_picked();
+        let request = state.nudge_volume(5, 1, 20.);
+        let louder = saved(&mut state, request);
+        let request = state.remove_branch(5, 1);
         assert_eq!(
-            (outputs, inputs, from, to, graph, repeated),
+            (louder, saved(&mut state, request)),
             (
-                vec![port(0), port(2)],
-                vec![port(1), port(2)],
-                Some(port(2)),
-                Some(port(1)),
-                expected,
-                None
+                Some(Rack {
+                    steps: vec![Step::Parallel {
+                        id: 5,
+                        branches: vec![
+                            Branch::of(vec![plugin(2, "Gate")]),
+                            Branch {
+                                volume_db: 12.,
+                                steps: vec![]
+                            }
+                        ]
+                    }]
+                }),
+                Some(Rack {
+                    steps: vec![plugin(2, "Gate")]
+                })
             )
         );
     }

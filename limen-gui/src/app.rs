@@ -18,6 +18,7 @@ use crate::settings::{
     NetworkForm, PluginsForm, SettingsPage,
 };
 use crate::smooth_scroll::SmoothScroll;
+use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -83,10 +84,13 @@ pub struct AppView {
     /// The list of plugins on the Plugins page, scrolled inside its box.
     pub plugins_list_scroll: SmoothScroll,
     pub routing_scroll: SmoothScroll,
-    /// The Audio routing page's graph and what it is waiting for.
+    /// How far the routing diagram is scrolled sideways.
+    pub routing_diagram: ScrollHandle,
+    /// The Audio routing page's rack and what it is waiting for.
     pub routing: crate::routing::RoutingState,
-    /// Where the routing canvas begins in the window, as last drawn.
-    pub routing_origin: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
+    /// The routing page's picker of plugins to add: its search and the
+    /// item it has highlighted.
+    pub routing_picker: Entity<CommandState>,
     /// The test recording being played, if any.
     pub playing: Option<crate::routing::Playing>,
     pub usage: crate::pages::UsageState,
@@ -143,6 +147,7 @@ impl AppView {
         let (models, model_subscriptions) = ModelForms::new(window, cx);
         let (network, network_subscriptions) = NetworkForm::new(window, cx);
         let (plugins, plugins_subscriptions) = PluginsForm::new(window, cx);
+        let routing_picker = cx.new(|cx| CommandState::new(window, cx));
         let font_select = cx.new(|cx| {
             SelectState::new(
                 SearchableVec::new(FontChoice::all(cx)),
@@ -234,8 +239,9 @@ impl AppView {
             plugins_scroll: SmoothScroll::default(),
             plugins_list_scroll: SmoothScroll::default(),
             routing_scroll: SmoothScroll::default(),
+            routing_diagram: ScrollHandle::new(),
             routing: crate::routing::RoutingState::default(),
-            routing_origin: Default::default(),
+            routing_picker,
             playing: None,
             usage: crate::pages::UsageState::default(),
             transcript: crate::pages::TranscriptState::default(),

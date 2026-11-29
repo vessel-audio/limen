@@ -70,8 +70,8 @@ impl DictationActor {
                 audio.restore_library().map(Reply::AudioLibrary)
             }),
             Request::AudioGraphGet => blocking(reply, move || audio.view().map(Reply::AudioGraph)),
-            Request::AudioGraphSet { graph } => {
-                blocking(reply, move || audio.set_graph(graph).map(Reply::AudioGraph))
+            Request::AudioGraphSet { rack } => {
+                blocking(reply, move || audio.set_graph(rack).map(Reply::AudioGraph))
             }
             Request::AudioEditorOpen { node } => {
                 blocking(reply, move || audio.open_editor(node).map(|()| Reply::Ok))

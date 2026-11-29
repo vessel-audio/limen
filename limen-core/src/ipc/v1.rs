@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use plugin_graph::{GraphSpec, NodeId};
+use plugin_graph::{NodeId, Rack};
 
 use super::Command;
 use super::audio::{AudioGraphView, PluginLibrary, TestFiles};
@@ -109,12 +109,12 @@ pub enum Request {
     AudioLibraryRemove { path: String, class_id: String },
     /// Bring back every plugin that was taken out, by scanning.
     AudioLibraryRestore,
-    /// Read the routing graph and the state of its nodes.
+    /// Read the routing and the state of its plugins.
     AudioGraphGet,
-    /// Save a routing graph, loading its plugins, for the next take on.
-    /// Refused while a take is using the plugins, or when the graph cannot
-    /// be used; nothing is saved then.
-    AudioGraphSet { graph: GraphSpec },
+    /// Save a routing, loading its plugins, for the next take on. Refused
+    /// while a take is using the plugins, or when the routing cannot be
+    /// used; nothing is saved then.
+    AudioGraphSet { rack: Rack },
     /// Open a plugin's own editor window on the daemon's display.
     AudioEditorOpen { node: NodeId },
     /// Record the microphone for this many seconds, and answer with it
@@ -134,7 +134,7 @@ pub enum Reply {
     ShortcutStatus(ShortcutStatus),
     /// The plugin library.
     AudioLibrary(PluginLibrary),
-    /// The saved routing graph.
+    /// The saved routing.
     AudioGraph(AudioGraphView),
     /// A test recording.
     AudioTest(TestFiles),
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn audio_requests_and_replies_keep_their_shape_on_the_wire() {
-        use plugin_graph::GraphSpec;
+        use plugin_graph::{Rack, Step};
 
         use crate::ipc::audio::{
             AudioGraphView, NodeStatus, PluginEntry, PluginLibrary, RemovedPlugin, ScanFailure,
@@ -303,7 +303,9 @@ mod tests {
             Request::AudioLibraryRestore,
             Request::AudioGraphGet,
             Request::AudioGraphSet {
-                graph: GraphSpec::passthrough(),
+                rack: Rack {
+                    steps: vec![Step::Gain { id: 2, db: -6. }],
+                },
             },
             Request::AudioEditorOpen { node: 2 },
             Request::AudioTest { seconds: 5 },
@@ -333,7 +335,7 @@ mod tests {
                 }],
             }),
             Reply::AudioGraph(AudioGraphView {
-                graph: GraphSpec::passthrough(),
+                rack: Rack::default(),
                 nodes: vec![NodeStatus {
                     node: 0,
                     main_inputs: 0,

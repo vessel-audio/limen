@@ -2,7 +2,7 @@
 //! the test recording.
 
 use limen_core::{AudioGraphView, PluginLibrary, TestFiles, request, v1};
-use plugin_graph::{GraphSpec, NodeId};
+use plugin_graph::{NodeId, Rack};
 use tokio::sync::mpsc;
 
 use super::lifecycle::is_outdated;
@@ -46,10 +46,10 @@ impl From<LibraryRequest> for v1::Request {
 /// older one cannot replace a newer one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioRequest {
-    /// Read the saved graph and the state of its nodes.
+    /// Read the saved routing and the state of its plugins.
     Get { id: u64 },
-    /// Save a graph, for the next take on.
-    Set { id: u64, graph: GraphSpec },
+    /// Save a routing, for the next take on.
+    Set { id: u64, rack: Rack },
     /// Something about the plugin library.
     Library { id: u64, request: LibraryRequest },
     /// Show a plugin's own editor on the daemon's display.
@@ -67,9 +67,9 @@ pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: Audio
                 id,
                 result: graph(request(&paths, &v1::Request::AudioGraphGet).await),
             },
-            AudioRequest::Set { id, graph: wanted } => BridgeEvent::AudioGraph {
+            AudioRequest::Set { id, rack } => BridgeEvent::AudioGraph {
                 id,
-                result: graph(request(&paths, &v1::Request::AudioGraphSet { graph: wanted }).await),
+                result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
             },
             AudioRequest::Library {
                 id,
