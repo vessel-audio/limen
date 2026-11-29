@@ -16,15 +16,14 @@ use plugin_graph::vst3::{
     Channels, LoadOptions, PluginEvent, Vst3Control, Vst3Host, Vst3Processor,
 };
 use plugin_graph::{
-    CompiledGraph, GraphError, GraphSpec, NodeId, NodeKind, PluginRef, PortLayout, ProcessError,
-    Processor, Sidechain,
+    CompiledGraph, GraphError, NodeId, PluginRef, PortLayout, ProcessError, Processor, Rack,
+    Sidechain,
 };
 
 use super::chain::{Chain, FailureHook, GRAPH_BLOCK, GRAPH_CONFIG, GRAPH_RATE};
 use super::library::Library;
 use crate::config::{
-    Paths, delete_plugin_state, load_audio_graph, load_plugin_state, save_audio_graph,
-    save_plugin_state,
+    Paths, delete_plugin_state, load_plugin_state, load_rack, save_plugin_state, save_rack,
 };
 use crate::ipc::audio::{AudioGraphView, NodeStatus};
 
@@ -125,7 +124,7 @@ impl Processor for Shared {
 
 /// Stands in for a plugin that could not be loaded: a node that is passed
 /// through from the first block, with the reason as its failure. It has the
-/// channels the saved wires use, so that the rest of the graph still builds.
+/// channels the rack wires a plugin with, so that the rest still builds.
 struct Unavailable {
     reason: String,
     layout: PortLayout,
@@ -145,38 +144,16 @@ impl Processor for Unavailable {
     }
 }
 
-/// What a plugin that is not loaded is drawn with: one channel in and out.
-const UNLOADED_LAYOUT: PortLayout = PortLayout {
-    main_inputs: 1,
-    sidechain_inputs: 0,
-    outputs: 1,
-};
-
-/// The channels that the wires of `spec` use on `node`, at least one each
-/// way.
-fn wired_layout(spec: &GraphSpec, node: NodeId) -> PortLayout {
-    let width = |ports: Vec<u16>| {
-        ports
-            .into_iter()
-            .max()
-            .map_or(1, |port| usize::from(port) + 1)
-    };
+/// What a plugin that is not loaded counts as: one channel in and out, and
+/// one side-chain channel when it is keyed, which is what the rack wires.
+fn unloaded_layout(plugin: &PluginRef) -> PortLayout {
     PortLayout {
-        main_inputs: width(
-            spec.edges
-                .iter()
-                .filter(|edge| edge.to.node == node)
-                .map(|edge| edge.to.port)
-                .collect(),
-        ),
-        sidechain_inputs: 0,
-        outputs: width(
-            spec.edges
-                .iter()
-                .filter(|edge| edge.from.node == node)
-                .map(|edge| edge.from.port)
-                .collect(),
-        ),
+        main_inputs: 1,
+        sidechain_inputs: match plugin.sidechain {
+            Sidechain::On => 1,
+            Sidechain::Off => 0,
+        },
+        outputs: 1,
     }
 }
 
@@ -236,13 +213,6 @@ fn worker() -> Option<PathBuf> {
 }
 
 pub(super) const NO_WORKER: &str = "the plugin worker was not found (set LIMEN_VST_WORKER)";
-
-fn plugins_in(spec: &GraphSpec) -> impl Iterator<Item = (NodeId, &PluginRef)> {
-    spec.nodes.iter().filter_map(|node| match &node.kind {
-        NodeKind::Plugin(plugin) => Some((node.id, plugin)),
-        NodeKind::Input | NodeKind::Output | NodeKind::Gain { .. } => None,
-    })
-}
 
 impl PluginChains {
     /// The registry for the graph saved under `paths`; `notify` tells the
@@ -330,8 +300,8 @@ impl PluginChains {
     /// straight to the recognizer as ever. Loads plugins that are not loaded
     /// yet, so it may take a while: call it off the async runtime.
     pub(crate) fn build(&self) -> Option<Chain> {
-        let spec = match load_audio_graph(&self.paths) {
-            Ok(spec) => spec,
+        let rack = match load_rack(&self.paths) {
+            Ok(rack) => rack,
             Err(error) => {
                 tracing::warn!(error = %format!("{error:#}"), "audio graph unreadable; recording without it");
                 return None;
@@ -340,16 +310,18 @@ impl PluginChains {
         let mut state = self.lock();
         state
             .loaded
-            .retain(|node, _| plugins_in(&spec).any(|(id, _)| id == *node));
-        if spec.is_passthrough() {
+            .retain(|node, _| rack.plugins().iter().any(|(id, _)| id == node));
+        if rack.is_empty() {
             return None;
         }
-        let compiled = self.compile(&spec, &mut state);
+        let compiled = self.compile(&rack, &mut state);
         state.retired.clear();
         state.fresh.clear();
         match compiled {
             Ok(graph) => {
-                let names = plugins_in(&spec)
+                let names = rack
+                    .plugins()
+                    .into_iter()
                     .map(|(node, plugin)| (node, plugin.name.clone()))
                     .collect::<HashMap<_, _>>();
                 let notify = self.notify;
@@ -373,14 +345,29 @@ impl PluginChains {
         }
     }
 
-    fn compile(&self, spec: &GraphSpec, state: &mut State) -> Result<CompiledGraph, GraphError> {
-        let processors = plugins_in(spec)
+    /// The rack as a graph, with its plugins loaded: their channels decide
+    /// how the rack wires them.
+    fn compile(&self, rack: &Rack, state: &mut State) -> Result<CompiledGraph, GraphError> {
+        let processors = rack
+            .plugins()
+            .into_iter()
             .map(|(node, plugin)| {
-                let wired = wired_layout(spec, node);
-                (node, self.processor(state, node, plugin, wired))
+                let stand_in = unloaded_layout(plugin);
+                (node, self.processor(state, node, plugin, stand_in))
             })
             .collect::<HashMap<_, _>>();
-        CompiledGraph::compile(spec, GRAPH_CONFIG, processors)
+        let layouts = processors
+            .iter()
+            .map(|(node, processor)| (*node, processor.layout()))
+            .collect::<HashMap<_, _>>();
+        let spec = rack.to_graph(&|node| {
+            layouts.get(&node).copied().unwrap_or(PortLayout {
+                main_inputs: 1,
+                sidechain_inputs: 0,
+                outputs: 1,
+            })
+        });
+        CompiledGraph::compile(&spec, GRAPH_CONFIG, processors)
     }
 
     fn shared(&self, node: NodeId, loaded: &Loaded) -> Option<Shared> {
@@ -403,12 +390,12 @@ impl PluginChains {
         state: &mut State,
         node: NodeId,
         plugin: &PluginRef,
-        wired: PortLayout,
+        stand_in: PortLayout,
     ) -> Box<dyn Processor> {
         let unavailable = |reason: String| -> Box<dyn Processor> {
             Box::new(Unavailable {
                 reason,
-                layout: wired,
+                layout: stand_in,
             })
         };
         let key = LoadKey {
@@ -443,7 +430,7 @@ impl PluginChains {
             *crashes += 1;
             if *crashes >= MAX_FAILURES {
                 let reason = format!(
-                    "{} keeps failing; save the graph to try it again",
+                    "{} keeps failing; save the routing to try it again",
                     plugin.name
                 );
                 state.disabled.insert(node, reason.clone());
@@ -538,71 +525,49 @@ impl PluginChains {
         }
     }
 
-    /// The saved routing graph and how each node of it is doing.
+    /// The saved routing and how each plugin in it is doing.
     pub(crate) fn view(&self) -> Result<AudioGraphView, String> {
-        let graph = load_audio_graph(&self.paths).map_err(|error| format!("{error:#}"))?;
-        Ok(self.describe(graph, &self.lock()))
+        let rack = load_rack(&self.paths).map_err(|error| format!("{error:#}"))?;
+        Ok(self.describe(rack, &self.lock()))
     }
 
-    fn describe(&self, graph: GraphSpec, state: &State) -> AudioGraphView {
+    fn describe(&self, rack: Rack, state: &State) -> AudioGraphView {
         let failed = self
             .failures
             .lock()
             .map(|failures| failures.clone())
             .unwrap_or_default();
-        let nodes = graph
-            .nodes
-            .iter()
-            .map(|node| {
-                let (layout, problem) = match &node.kind {
-                    NodeKind::Input => (
-                        PortLayout {
-                            main_inputs: 0,
-                            sidechain_inputs: 0,
-                            outputs: GRAPH_CONFIG.input_channels,
-                        },
-                        None,
-                    ),
-                    NodeKind::Output => (
-                        PortLayout {
-                            main_inputs: GRAPH_CONFIG.output_channels,
-                            sidechain_inputs: 0,
-                            outputs: 0,
-                        },
-                        None,
-                    ),
-                    NodeKind::Gain { .. } => (UNLOADED_LAYOUT, None),
-                    NodeKind::Plugin(_) => (
-                        state
-                            .loaded
-                            .get(&node.id)
-                            .map_or_else(|| wired_layout(&graph, node.id), |loaded| loaded.layout),
-                        state
-                            .disabled
-                            .get(&node.id)
-                            .or_else(|| failed.get(&node.id))
-                            .or_else(|| state.problems.get(&node.id))
-                            .cloned(),
-                    ),
-                };
+        let nodes = rack
+            .plugins()
+            .into_iter()
+            .map(|(node, plugin)| {
+                let layout = state
+                    .loaded
+                    .get(&node)
+                    .map_or_else(|| unloaded_layout(plugin), |loaded| loaded.layout);
                 NodeStatus {
-                    node: node.id,
+                    node,
                     main_inputs: layout.main_inputs,
                     sidechain_inputs: layout.sidechain_inputs,
                     outputs: layout.outputs,
-                    problem,
+                    problem: state
+                        .disabled
+                        .get(&node)
+                        .or_else(|| failed.get(&node))
+                        .or_else(|| state.problems.get(&node))
+                        .cloned(),
                 }
             })
             .collect();
-        AudioGraphView { graph, nodes }
+        AudioGraphView { rack, nodes }
     }
 
-    /// Save `graph` for the next take on, after checking its topology,
-    /// loading its plugins, and checking that it can be built. Nothing is
-    /// saved when it cannot. Saving again is also what lets a plugin that
-    /// failed to load be tried again.
-    pub(crate) fn set_graph(&self, graph: GraphSpec) -> Result<AudioGraphView, String> {
-        graph.validate().map_err(|error| error.to_string())?;
+    /// Save `rack` for the next take on, after checking it, loading its
+    /// plugins, and checking that it can be built. Nothing is saved when it
+    /// cannot. Saving again is also what lets a plugin that failed to load be
+    /// tried again.
+    pub(crate) fn set_graph(&self, rack: Rack) -> Result<AudioGraphView, String> {
+        rack.validate().map_err(|error| error.to_string())?;
         let mut state = self.lock();
         if state.loaded.values().any(Loaded::in_use) {
             return Err("a recording is using the plugins; try again once it ends".to_string());
@@ -624,7 +589,7 @@ impl PluginChains {
                 state.loaded.insert(node, old);
             }
         };
-        let trial = match self.compile(&graph, &mut state) {
+        let trial = match self.compile(&rack, &mut state) {
             Ok(trial) => trial,
             Err(error) => {
                 rollback(&mut state);
@@ -633,32 +598,35 @@ impl PluginChains {
             }
         };
         drop(trial);
-        let before = load_audio_graph(&self.paths).unwrap_or_else(|_| GraphSpec::passthrough());
-        if let Err(error) = save_audio_graph(&self.paths, &graph) {
+        let before = load_rack(&self.paths).unwrap_or_default();
+        if let Err(error) = save_rack(&self.paths, &rack) {
             rollback(&mut state);
             (state.disabled, state.crashes) = (disabled, crashes);
             return Err(format!("{error:#}"));
         }
         state.retired.clear();
         state.fresh.clear();
-        // Only now, with the graph committed, is it safe to write the plugins'
+        // Only now, with the routing committed, is it safe to write the plugins'
         // settings: a plugin that replaced another under the same node id must
-        // not overwrite the old one's settings if the graph could not be saved.
+        // not overwrite the old one's settings if the routing could not be saved.
         for (node, loaded) in state.loaded.iter_mut() {
             let identity = loaded.key.identity();
             self.save_state(*node, &identity, &mut loaded.control);
         }
         // A node that is gone takes its settings with it, so that a node
         // added later under the same id does not inherit them.
-        for (node, _) in plugins_in(&before) {
-            if !plugins_in(&graph).any(|(id, _)| id == node) {
+        let kept = rack
+            .plugins()
+            .into_iter()
+            .map(|(node, _)| node)
+            .collect::<HashSet<_>>();
+        for (node, _) in before.plugins() {
+            if !kept.contains(&node) {
                 let _ = delete_plugin_state(&self.paths, node);
             }
         }
-        state
-            .loaded
-            .retain(|node, _| plugins_in(&graph).any(|(id, _)| id == *node));
-        Ok(self.describe(graph, &state))
+        state.loaded.retain(|node, _| kept.contains(node));
+        Ok(self.describe(rack, &state))
     }
 
     /// Show the editor of the plugin at `node`, once it has opened.
@@ -689,11 +657,10 @@ impl PluginChains {
 mod tests {
     use std::fs;
 
-    use plugin_graph::{Edge, GraphSpec, NodeKind, NodeSpec, PluginRef, Port, Sidechain};
+    use plugin_graph::{Branch, PluginRef, Rack, Sidechain, Step};
 
     use super::PluginChains;
-    use crate::config::{Paths, load_audio_graph};
-    use crate::ipc::audio::NodeStatus;
+    use crate::config::{Paths, load_rack, save_rack};
 
     fn scratch(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("limen-{name}-{}", std::process::id()));
@@ -711,102 +678,69 @@ mod tests {
         PluginChains::new(paths, |_, _| {})
     }
 
-    fn wire(from: u32, to: u32) -> Edge {
-        Edge {
-            from: Port {
-                node: from,
-                port: 0,
+    fn plugin_of(bundle: String, sidechain: Sidechain) -> Step {
+        Step::Plugin {
+            id: 2,
+            plugin: PluginRef {
+                path: bundle,
+                class_id: String::new(),
+                name: "plugin".to_string(),
+                enabled: true,
+                sidechain,
             },
-            to: Port { node: to, port: 0 },
         }
     }
 
-    fn with_node(kind: NodeKind) -> GraphSpec {
-        let mut graph = GraphSpec::passthrough();
-        graph.nodes.push(NodeSpec {
-            id: 2,
-            kind,
-            x: 0.,
-            y: 0.,
-        });
-        graph.edges = vec![wire(0, 2), wire(2, 1)];
-        graph
-    }
-
-    fn plugin_graph_of(bundle: String) -> GraphSpec {
-        with_node(NodeKind::Plugin(PluginRef {
-            path: bundle,
-            class_id: String::new(),
-            name: "plugin".to_string(),
-            enabled: true,
-            sidechain: Sidechain::Off,
-        }))
+    fn plugin_rack_of(bundle: String) -> Rack {
+        Rack {
+            steps: vec![plugin_of(bundle, Sidechain::Off)],
+        }
     }
 
     #[test]
-    fn a_graph_is_checked_before_it_is_saved() {
+    fn a_rack_is_checked_before_it_is_saved() {
         let paths = scratch("chains-set");
         let chains = registry(paths.clone());
-        let gain = with_node(NodeKind::Gain { db: -6. });
-        let mut looped = gain.clone();
-        looped.edges.push(wire(2, 2));
+        let gain = Rack {
+            steps: vec![Step::Gain { id: 2, db: -6. }],
+        };
+        let mut repeated = gain.clone();
+        repeated.steps.push(Step::Gain { id: 2, db: 3. });
 
         let saved = chains.set_graph(gain.clone());
-        let refused = chains.set_graph(looped).err();
+        let refused = chains.set_graph(repeated).err();
         assert_eq!(
             (
-                saved.map(|view| view.graph),
+                saved.map(|view| view.rack),
                 refused,
-                load_audio_graph(&paths).unwrap(),
+                load_rack(&paths).unwrap()
             ),
             (
                 Ok(gain.clone()),
-                Some("the wires form a loop".to_string()),
+                Some("step 2 appears twice".to_string()),
                 gain
             )
         );
     }
 
     #[test]
-    fn a_fresh_graph_reports_the_channels_of_its_endpoints() {
-        let chains = registry(scratch("chains-view"));
-        assert_eq!(
-            chains.view().unwrap().nodes,
-            vec![
-                NodeStatus {
-                    node: 0,
-                    main_inputs: 0,
-                    sidechain_inputs: 0,
-                    outputs: 1,
-                    problem: None
-                },
-                NodeStatus {
-                    node: 1,
-                    main_inputs: 1,
-                    sidechain_inputs: 0,
-                    outputs: 0,
-                    problem: None
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_plugin_that_cannot_load_keeps_its_wires_and_leaves_the_rest_of_the_graph_alone() {
-        // Two wires leave the plugin and two arrive, as a stereo plugin's
-        // would; with no worker the plugin is out, but the graph still builds.
+    fn a_plugin_that_cannot_load_is_passed_through_and_the_rest_of_the_rack_still_builds() {
+        // Keyed, so it stands in with the side-chain channel the rack wires.
         let paths = scratch("chains-unavailable");
         let chains = registry(paths.clone());
-        let mut graph = plugin_graph_of("/no/such/plugin.vst3".to_string());
-        graph.edges.push(Edge {
-            from: Port { node: 0, port: 0 },
-            to: Port { node: 2, port: 1 },
-        });
-        graph.edges.push(Edge {
-            from: Port { node: 2, port: 1 },
-            to: Port { node: 1, port: 0 },
-        });
-        crate::config::save_audio_graph(&paths, &graph).unwrap();
+        let rack = Rack {
+            steps: vec![Step::Parallel {
+                id: 3,
+                branches: vec![
+                    Branch::of(vec![plugin_of(
+                        "/no/such/plugin.vst3".to_string(),
+                        Sidechain::On,
+                    )]),
+                    Branch::of(Vec::new()),
+                ],
+            }],
+        };
+        save_rack(&paths, &rack).unwrap();
         let chain = chains.build();
         let view = chains.view().unwrap();
         let plugin = view.nodes.iter().find(|node| node.node == 2).unwrap();
@@ -814,10 +748,11 @@ mod tests {
             (
                 chain.is_some(),
                 plugin.main_inputs,
+                plugin.sidechain_inputs,
                 plugin.outputs,
                 plugin.problem.is_some()
             ),
-            (true, 2, 2, true)
+            (true, 1, 1, 1, true)
         );
     }
 
@@ -829,7 +764,7 @@ mod tests {
     fn a_real_plugin_is_loaded_saved_run_and_reused() {
         let bundle = std::env::var("LIMEN_TEST_VST3").expect("LIMEN_TEST_VST3");
         let chains = registry(scratch("chains-real"));
-        let view = chains.set_graph(plugin_graph_of(bundle.clone())).unwrap();
+        let view = chains.set_graph(plugin_rack_of(bundle.clone())).unwrap();
         let plugin = view.nodes.iter().find(|node| node.node == 2).unwrap();
         assert_eq!(
             (
@@ -916,7 +851,7 @@ mod tests {
     fn a_worker_killed_mid_take_is_loaded_again_once_and_then_left_out() {
         let bundle = std::env::var("LIMEN_TEST_VST3").expect("LIMEN_TEST_VST3");
         let chains = registry(scratch("chains-kill"));
-        chains.set_graph(plugin_graph_of(bundle)).unwrap();
+        chains.set_graph(plugin_rack_of(bundle)).unwrap();
         let kill = || {
             for pid in chains.worker_pids() {
                 // SAFETY: the pid is a child of this process that is still
@@ -946,29 +881,49 @@ mod tests {
         );
     }
 
-    /// A graph that is refused leaves the plugin's worker as it was.
+    /// A routing that is refused leaves the plugin's worker as it was.
     #[test]
     #[ignore = "needs a worker and a plugin"]
-    fn a_refused_graph_leaves_the_running_worker_alone() {
+    fn a_refused_rack_leaves_the_running_worker_alone() {
         let bundle = std::env::var("LIMEN_TEST_VST3").expect("LIMEN_TEST_VST3");
-        let chains = registry(scratch("chains-refused"));
-        let graph = plugin_graph_of(bundle);
-        chains.set_graph(graph.clone()).unwrap();
+        let paths = scratch("chains-refused");
+        let chains = registry(paths.clone());
+        chains.set_graph(plugin_rack_of(bundle.clone())).unwrap();
         let before = chains.worker_pids();
-        // The side-chain is turned on, which replaces the worker, and a wire
-        // to a channel nothing has is added, which refuses the graph.
-        let mut refused = graph;
-        if let NodeKind::Plugin(plugin) = &mut refused.nodes[2].kind {
-            plugin.sidechain = Sidechain::On;
-        }
-        refused.edges.push(Edge {
-            from: Port { node: 0, port: 0 },
-            to: Port { node: 2, port: 9 },
-        });
-        let error = chains.set_graph(refused).err();
+        // Turning the side-chain on replaces the worker; the routing file
+        // cannot be written, which refuses the rack after that.
+        fs::remove_file(paths.audio_graph_file()).unwrap();
+        fs::create_dir_all(paths.audio_graph_file()).unwrap();
+        let keyed = Rack {
+            steps: vec![plugin_of(bundle, Sidechain::On)],
+        };
+        let error = chains.set_graph(keyed).err();
         assert_eq!(
             (error.is_some(), chains.worker_pids() == before),
             (true, true)
         );
+    }
+
+    /// A real plugin beside a dry branch: the take comes out whole and
+    /// audible, with the plugin working, which needs the dry branch held back
+    /// by the plugin's latency for the two to be summed at all.
+    #[test]
+    #[ignore = "needs a worker and a plugin"]
+    fn a_real_plugin_beside_a_dry_branch_runs_the_whole_take() {
+        let bundle = std::env::var("LIMEN_TEST_VST3").expect("LIMEN_TEST_VST3");
+        let chains = registry(scratch("chains-parallel"));
+        let rack = Rack {
+            steps: vec![Step::Parallel {
+                id: 3,
+                branches: vec![
+                    Branch::of(vec![plugin_of(bundle, Sidechain::Off)]),
+                    Branch::of(Vec::new()),
+                ],
+            }],
+        };
+        chains.set_graph(rack).unwrap();
+        let (pcm, failures) = take(&chains, None);
+        let loud = pcm.iter().any(|sample| sample.unsigned_abs() > 300);
+        assert_eq!((pcm.len(), loud, failures), (16_000, true, vec![]));
     }
 }

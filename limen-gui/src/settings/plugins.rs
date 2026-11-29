@@ -83,20 +83,16 @@ impl PluginsForm {
 }
 
 /// Called as the app is drawn: read the library when a page that lists
-/// plugins is shown, which is this one, or the routing page with its list of
-/// plugins to add open.
+/// plugins is shown, which is this one, or the routing page, whose menus
+/// offer them.
 pub fn follow(view: &mut AppView) {
-    let demand = match (view.page, view.routing.palette) {
-        (Page::Settings(SettingsPage::Plugins), _) | (Page::Routing, true) => Demand::Wanted,
-        (
-            Page::Settings(SettingsPage::General | SettingsPage::Network | SettingsPage::About)
-            | Page::Dictation
-            | Page::Shortcuts
-            | Page::Routing
-            | Page::Providers
-            | Page::Usage,
-            _,
-        ) => Demand::Idle,
+    let demand = match view.page {
+        Page::Settings(SettingsPage::Plugins) | Page::Routing => Demand::Wanted,
+        Page::Settings(SettingsPage::General | SettingsPage::Network | SettingsPage::About)
+        | Page::Dictation
+        | Page::Shortcuts
+        | Page::Providers
+        | Page::Usage => Demand::Idle,
     };
     let request = view.plugins.library.follow(demand);
     view.send_audio(request);

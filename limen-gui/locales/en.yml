@@ -98,31 +98,19 @@ about.menu: About
 connection.online: Service ready
 nav.routing: Audio routing
 routing.title: Audio routing
-routing.hint: Route your voice through plugins before it is transcribed. Changes apply from the next recording.
-routing.add_plugin: Add plugin
+routing.hint: "Route your voice through plugins before it is transcribed. Hover a step for + to add a plugin beside it, and drag steps to arrange them in series or in parallel. Changes apply from the next recording."
 routing.add_gain: Add gain
 routing.scanning: Reading the plugin list…
 routing.no_plugins: No effect plugins in your list. Add some in Settings → Plugins.
-routing.close: Close
 routing.input: Microphone
 routing.output: Recognizer
+routing.input_caption: Your voice
+routing.output_caption: Speech to text
 routing.gain: Gain
-routing.in: in
-routing.out: out
-routing.key: side-chain
-routing.port_in: input
-routing.port_key: side-chain input
-routing.port_out: output
-routing.enabled: enabled
-routing.sidechain: Side-chain
+routing.enabled: Enabled
+routing.sidechain: Key from mic
 routing.edit: Edit
 routing.remove: Remove
-routing.nodes: Plugins and gains
-routing.no_nodes: Nothing added yet. Add a plugin to start.
-routing.connections: Connections
-routing.no_connections: Nothing is wired. Click an output dot, then an input dot.
-routing.wiring: Now click an input to finish the wire.
-routing.loop: That wire would feed a node back into itself.
 routing.loading: Reading the routing…
 routing.retry: Try again
 routing.test: Test recording
@@ -132,10 +120,6 @@ routing.recording: Recording…
 routing.play_original: Play original
 routing.play_processed: Play with plugins
 routing.stop: Stop
-routing.remove_selected: Remove selected
-routing.connect_from: From
-routing.connect_to: To
-routing.connect: Connect
 connection.offline: Service offline
 settings.title: Settings
 settings.general: General
@@ -304,3 +288,30 @@ plugins.search: Search plugins
 plugins.count: "%{count} plugins"
 plugins.count_of: "%{shown} of %{count} plugins"
 plugins.no_match: No plugin matches.
+routing.series_after: "Insert in series after %{name}"
+routing.series_before: "Insert in series before %{name}"
+routing.series_only: Insert between the microphone and the recognizer
+routing.series_dry: Put it in this dry branch
+routing.parallel_with: "Run in parallel with %{name}"
+routing.new_branch: Add a parallel branch to this group
+routing.into_itself: A group can't go inside itself.
+routing.group: Parallel group
+routing.dry: Dry
+routing.keyed: "key: mic"
+routing.move_earlier: Earlier
+routing.move_later: Later
+routing.parallel_previous: Parallel with previous
+routing.into_series: Back into series
+routing.blend_dry: Blend with dry
+routing.branch_volume: Branch volume
+routing.remove_branch: Remove branch
+routing.reset: Reset routing
+routing.add_start: Add a plugin after the microphone
+routing.add_end: Add a plugin before the recognizer
+routing.add_before: "Add before %{name}"
+routing.add_after: "Add after %{name}"
+routing.add_parallel: "Add in parallel with %{name}"
+routing.add_branch: Add a branch to this group
+routing.add_dry: Add to this dry branch
+routing.more: Options
+routing.remove_step: "Remove %{name}"

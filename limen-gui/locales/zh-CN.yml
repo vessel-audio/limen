@@ -98,31 +98,19 @@ about.menu: 关于
 connection.online: 后台服务就绪
 nav.routing: 音频路由
 routing.title: 音频路由
-routing.hint: 在转写之前，让声音先经过插件。更改从下一次录音起生效。
-routing.add_plugin: 添加插件
+routing.hint: "在转写之前，让声音先经过插件。将鼠标悬停在步骤上，点 + 即可在旁边添加插件；拖动步骤可将它们串联或并联。更改从下一次录音起生效。"
 routing.add_gain: 添加增益
 routing.scanning: 正在读取插件列表…
 routing.no_plugins: 列表中没有效果插件。请在 设置 → 插件 中添加。
-routing.close: 关闭
 routing.input: 麦克风
 routing.output: 识别器
+routing.input_caption: 你的声音
+routing.output_caption: 语音转文字
 routing.gain: 增益
-routing.in: 输入
-routing.out: 输出
-routing.key: 侧链
-routing.port_in: 输入
-routing.port_key: 侧链输入
-routing.port_out: 输出
 routing.enabled: 启用
-routing.sidechain: 侧链
+routing.sidechain: 麦克风侧链
 routing.edit: 编辑
 routing.remove: 移除
-routing.nodes: 插件与增益
-routing.no_nodes: 还没有添加任何内容。添加一个插件开始吧。
-routing.connections: 连线
-routing.no_connections: 还没有连线。先点输出点，再点输入点。
-routing.wiring: 现在点击一个输入来完成连线。
-routing.loop: 这条连线会让节点的输出回到自身。
 routing.loading: 正在读取路由…
 routing.retry: 重试
 routing.test: 测试录音
@@ -132,10 +120,6 @@ routing.recording: 正在录制…
 routing.play_original: 播放原声
 routing.play_processed: 播放插件处理后
 routing.stop: 停止
-routing.remove_selected: 移除所选
-routing.connect_from: 从
-routing.connect_to: 到
-routing.connect: 连接
 connection.offline: 后台服务未连接
 settings.title: 设置
 settings.general: 常规
@@ -304,3 +288,30 @@ plugins.search: 搜索插件
 plugins.count: "%{count} 个插件"
 plugins.count_of: "%{shown} / %{count} 个插件"
 plugins.no_match: 没有匹配的插件。
+routing.series_after: "串联在 %{name} 之后"
+routing.series_before: "串联在 %{name} 之前"
+routing.series_only: 插入到麦克风和识别器之间
+routing.series_dry: 放入这条干声分支
+routing.parallel_with: "与 %{name} 并联"
+routing.new_branch: 为这个并联组添加一条分支
+routing.into_itself: 并联组不能放进它自己里面。
+routing.group: 并联组
+routing.dry: 干声
+routing.keyed: 侧链：麦克风
+routing.move_earlier: 前移
+routing.move_later: 后移
+routing.parallel_previous: 与前一个并联
+routing.into_series: 改回串联
+routing.blend_dry: 与干声混合
+routing.branch_volume: 分支音量
+routing.remove_branch: 移除分支
+routing.reset: 重置路由
+routing.add_start: 在麦克风之后添加插件
+routing.add_end: 在识别器之前添加插件
+routing.add_before: "在 %{name} 之前添加"
+routing.add_after: "在 %{name} 之后添加"
+routing.add_parallel: "与 %{name} 并联添加"
+routing.add_branch: 为这个并联组添加分支
+routing.add_dry: 添加到这条干声分支
+routing.more: 选项
+routing.remove_step: "移除 %{name}"

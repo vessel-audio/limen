@@ -35,6 +35,22 @@ pub fn apply(accent: Accent, cx: &mut App) {
         theme.colors.accent = hover;
         theme.colors.accent_foreground = foreground;
         theme.colors.border = border;
+        // Inputs, popups, lists, and secondary surfaces are the same canvas,
+        // hairline, and surface card, not the kit's own cool neutrals and
+        // pure white, so a menu or a field reads as part of the page.
+        theme.colors.input = border;
+        theme.colors.popover = background;
+        theme.colors.popover_foreground = foreground;
+        theme.colors.list = background;
+        theme.colors.list_even = background;
+        theme.colors.list_head = muted;
+        theme.colors.list_hover = hover;
+        theme.colors.list_active = hover;
+        theme.colors.list_active_border = border;
+        theme.colors.secondary = muted;
+        theme.colors.secondary_hover = hover;
+        theme.colors.secondary_active = hover;
+        theme.colors.secondary_foreground = foreground;
         // The page behind a dialog dims well back, so the dialog reads as
         // the one thing to answer.
         theme.colors.overlay = shade.opacity(match dark {
