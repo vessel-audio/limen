@@ -21,7 +21,7 @@ use plugin_graph::{ChainRef, Place, Sidechain, Step, StepId};
 
 use super::diagram::{CAPTION, CARD_HEIGHT, CARD_WIDTH, PLUS, STRIP, reveal, shown};
 use super::drop::{Preview, label, name, target};
-use super::eq::{Look, response, shown_bands};
+use super::eq::{Look, Panel, response, shown_bands};
 use super::level::fader;
 use super::menu::step_menu;
 use super::picker::add_button;
@@ -99,21 +99,21 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
 }
 
 /// The wrench and "×" in a step's top right corner, always there; before
-/// them, on an equalizer, the button that edits it in a panel over the page.
+/// them, on an equalizer, the button that edits it in a panel over the page,
+/// or brings its panel in front of the others.
 pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> Div {
     let id = step.id();
     let remove = rust_i18n::t!("routing.remove_step", name = label(step)).to_string();
     let here = match step {
         Step::Eq { .. } => {
             let words = rust_i18n::t!("routing.edit_here").to_string();
-            // Lit, and pressed, while its equalizer is in the panel.
-            let docked = view.routing_editors.docked() == Some(id);
-            let button = a11y::button(format!("edit-here-{id}"))
-                .selected(docked)
-                .toggled(docked);
-            let button = match docked {
-                true => button.primary(),
-                false => button.ghost(),
+            // Pressed while its equalizer is in a panel, and lit while that
+            // panel is in front.
+            let button = a11y::button(format!("edit-here-{id}"));
+            let button = match view.routing_editors.panel(id) {
+                Panel::Front => button.primary().selected(true).toggled(true),
+                Panel::Behind => button.ghost().selected(true).toggled(true),
+                Panel::Closed => button.ghost().toggled(false),
             };
             Some(
                 button
@@ -215,8 +215,11 @@ pub(super) fn card(
         .routing
         .status(id)
         .is_some_and(|status| status.problem.is_some());
-    // An equalizer in the panel wears the panel's coral outline.
-    let docked = view.routing_editors.docked() == Some(id);
+    // An equalizer whose panel is in front wears the panel's coral outline.
+    let docked = match view.routing_editors.panel(id) {
+        Panel::Front => true,
+        Panel::Behind | Panel::Closed => false,
+    };
     // Hovered, the hairline of a card neither selected, docked, nor failed
     // darkens, as a tile's that can be picked up: no fill or shadow, which
     // would make it read as a button.

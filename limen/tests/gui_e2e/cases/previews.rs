@@ -81,7 +81,8 @@ fn gallery() -> Rack {
 }
 
 /// The routing page in `scheme`, on the gallery: its start and its end, the
-/// last equalizer renamed by a double click on its name, and its panel.
+/// last equalizer renamed by a double click on its name, and the panels of
+/// both equalizers, side by side, the last opened in front.
 fn routing(scheme: SystemScheme) -> Result<()> {
     let painted_dark = match scheme {
         SystemScheme::Unset => false,
@@ -113,7 +114,9 @@ fn routing(scheme: SystemScheme) -> Result<()> {
     session.settled("rename-8")?;
     session.screenshot("renaming")?;
     session.chord(&[Key::RETURN])?;
+    session.click("edit-here-6")?;
+    session.settled("eq-6-panel")?;
     session.click("edit-here-8")?;
-    session.settled("eq-panel")?;
-    session.screenshot("panel")
+    session.settled("eq-8-panel")?;
+    session.screenshot("panels")
 }
