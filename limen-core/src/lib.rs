@@ -23,14 +23,14 @@ mod shortcut;
 mod task;
 mod usage;
 
-pub use audio::{Level, Playback};
+pub use audio::{GRAPH_RATE, Level, Playback};
 pub use backend::{
     Api, BoxFuture, ChatModel, Connection, Exchange, Finish, ModelBackend, PriceList, Reply, Shape,
     SignInPrompt, SignInStep, Subscription, Take, Transcriber, Transcript, Transient, Usage,
 };
 pub use config::{
     ApiKey, ChatApi, Config, Format, KeyChange, Paths, ProviderOptions, Proxy, ProxyLogin,
-    ProxyMode, Service, ShortcutConfig,
+    ProxyMode, Service, ShortcutConfig, eq_presets, save_eq_preset,
 };
 #[cfg(target_os = "macos")]
 pub use daemon::EmbeddedDaemon;

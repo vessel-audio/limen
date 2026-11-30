@@ -34,7 +34,7 @@ fn plugin_ref(name: &str) -> PluginRef {
     }
 }
 
-fn plugin(id: u32, name: &str) -> Step {
+pub(super) fn plugin(id: u32, name: &str) -> Step {
     Step::Plugin {
         id,
         plugin: plugin_ref(name),
@@ -48,7 +48,7 @@ fn group(id: u32, branches: Vec<Vec<Step>>) -> Step {
     }
 }
 
-fn rack(steps: Vec<Step>) -> Rack {
+pub(super) fn rack(steps: Vec<Step>) -> Rack {
     Rack { steps }
 }
 
@@ -66,7 +66,7 @@ fn entry(name: &str) -> PluginEntry {
 /// Open the page and answer what it reads as the bridge would: the rack,
 /// and the plugin library its menus offer, which lists `plugins`. Returns
 /// what it asked.
-fn open_with(ui: &mut Ui, rack: Rack, plugins: Vec<PluginEntry>) -> Vec<BridgeCommand> {
+pub(super) fn open_with(ui: &mut Ui, rack: Rack, plugins: Vec<PluginEntry>) -> Vec<BridgeCommand> {
     ui.click("routing-page");
     let sent = ui.sent();
     ui.receive(BridgeEvent::AudioLibrary {
@@ -84,7 +84,7 @@ fn open_with(ui: &mut Ui, rack: Rack, plugins: Vec<PluginEntry>) -> Vec<BridgeCo
 }
 
 /// The rack of the one `Set` among `sent`, and its id.
-fn saved(sent: Vec<BridgeCommand>) -> (u64, Rack) {
+pub(super) fn saved(sent: Vec<BridgeCommand>) -> (u64, Rack) {
     match sent.as_slice() {
         [BridgeCommand::Audio(AudioRequest::Set { id, rack })] => (*id, rack.clone()),
         other => panic!("expected one Set, got {other:?}"),
@@ -92,7 +92,7 @@ fn saved(sent: Vec<BridgeCommand>) -> (u64, Rack) {
 }
 
 /// Take the one save sent, answer it as the daemon would, and return it.
-fn save_answered(ui: &mut Ui) -> Rack {
+pub(super) fn save_answered(ui: &mut Ui) -> Rack {
     let (id, rack) = saved(ui.sent());
     ui.receive(BridgeEvent::AudioGraph {
         id,
@@ -102,14 +102,14 @@ fn save_answered(ui: &mut Ui) -> Rack {
 }
 
 /// Open the menu of the "+" called `plus` and pick `item` from it.
-fn add(ui: &mut Ui, plus: &str, item: &str) -> Rack {
+pub(super) fn add(ui: &mut Ui, plus: &str, item: &str) -> Rack {
     ui.click(plus);
     ui.click(item);
     save_answered(ui)
 }
 
 /// Pick `item` from the menu of the step `id`.
-fn from_menu(ui: &mut Ui, id: u32, item: &str) {
+pub(super) fn from_menu(ui: &mut Ui, id: u32, item: &str) {
     ui.click(&format!("more-{id}"));
     ui.click(&format!("{item}-{id}"));
 }
@@ -137,14 +137,14 @@ fn drag(ui: &mut Ui, id: u32, to: &str) {
 
 /// Grab the slider of the level `id` in its middle and let it go `fraction`
 /// of the way along it, past its end when more than 1.
-fn slide(ui: &mut Ui, id: &str, fraction: f32) {
+pub(super) fn slide(ui: &mut Ui, id: &str, fraction: f32) {
     let track = ui.find(&format!("{id}-slider")).bounds();
     let to = point(track.left() + track.size.width * fraction, track.center().y);
     ui.drag(track.center(), to);
 }
 
 /// Scroll the page to its end, where the test recording is.
-fn scroll_down(ui: &mut Ui) {
+pub(super) fn scroll_down(ui: &mut Ui) {
     ui.scroll(
         "routing-content",
         ScrollDelta::Pixels(point(px(0.), px(-3000.))),

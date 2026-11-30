@@ -112,6 +112,7 @@ fn a_plugin_processes_a_signal_in_a_graph_and_keeps_its_state() {
             input_channels: 1,
             output_channels: 1,
             block: BLOCK,
+            sample_rate: 48_000,
         },
         HashMap::from([(2, Box::new(processor) as Box<dyn Processor>)]),
     )
@@ -200,6 +201,7 @@ fn noise_through_a_plugin_keeps_its_length_and_a_denoiser_lowers_the_floor() {
             input_channels: 1,
             output_channels: 1,
             block: BLOCK,
+            sample_rate: 48_000,
         },
         HashMap::from([(2, Box::new(processor) as Box<dyn Processor>)]),
     )

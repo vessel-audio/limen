@@ -9,6 +9,7 @@ description = "A block-based audio routing graph for plugin hosting, free of any
 vst3 = ["dep:vst-audio"]
 
 [dependencies]
+parametric-eq.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 vst-audio = { workspace = true, optional = true }

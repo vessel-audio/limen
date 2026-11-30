@@ -78,6 +78,16 @@ impl Builder<'_> {
                 self.wire(tap, port(*id, 0));
                 port(*id, 0)
             }
+            Step::Eq { id, bands, .. } => {
+                self.nodes.push(node(
+                    *id,
+                    NodeKind::Eq {
+                        bands: bands.clone(),
+                    },
+                ));
+                self.wire(tap, port(*id, 0));
+                port(*id, 0)
+            }
             Step::Parallel { branches, .. } => {
                 // Averaged: a branch added beside another keeps the level.
                 let share = -20. * (branches.len().max(1) as f32).log10();

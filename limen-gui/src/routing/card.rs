@@ -1,41 +1,48 @@
-//! A plugin or a gain on the diagram, drawn as DESIGN.md's connector tile:
-//! its name and, under it, a plugin's status pills or a gain's slider, on
-//! canvas behind a hairline, the coral focus ring when selected; a plugin's
-//! on/off switch before its name, always there, as a device's activator
-//! leads its title; the grip in its top left corner, the one place it is
-//! dragged from, and the wrench and "×" in its top right, always there too;
-//! and, hovered, a darker hairline and the "+" on its sides and under it.
+//! A plugin, a gain, or an equalizer on the diagram, drawn as DESIGN.md's
+//! connector tile, on canvas behind a hairline, the coral focus ring when
+//! selected. Along its top, on one line: the grip, the one place it is
+//! dragged from; a plugin's on/off switch, as a device's activator leads its
+//! title; its name; and the wrench and "×" in the corner, all always there.
+//! Under the name, and starting where it does, a plugin's status pills, a
+//! gain's slider, or the curve an equalizer's bands make. Hovered, a darker
+//! hairline and the "+" on its sides and under it.
 
 use gpui_kit::accesskit::Toggled;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, button::ButtonVariants};
+use gpui_kit::component::{
+    ActiveTheme, Icon, Selectable, Sizable, StyledExt, button::ButtonVariants,
+};
 use gpui_kit::*;
 use plugin_graph::{ChainRef, Place, Sidechain, Step, StepId};
 
 use super::diagram::{CAPTION, CARD_HEIGHT, CARD_WIDTH, PLUS, STRIP, reveal, shown};
 use super::drop::{Preview, name, target};
+use super::eq::{Look, response, shown_bands};
 use super::level::fader;
 use super::menu::step_menu;
 use super::picker::add_button;
-use super::state::{Dragged, Level};
+use super::setting::Level;
+use super::state::Dragged;
 use crate::a11y;
 use crate::app::AppView;
-use crate::bridge::AudioRequest;
 
 /// How far the corners' controls sit in from the card's edges.
 const INSET: f32 = 6.;
-/// How wide and tall a grip is.
+/// How wide and tall a grip is, and the corner's buttons.
 const GRIP: f32 = 20.;
-/// How wide the wrench and "×" are side by side.
-const CORNER: f32 = 40.;
-/// Where a plugin's switch starts, clear of the "+" laid over the card's
-/// left edge.
-const LEAD: f32 = 28.;
-/// How wide a small switch is.
-const SWITCH: f32 = 28.;
+/// How wide each of the corner's buttons is.
+const BUTTON: f32 = 20.;
+/// How tall the line of the name is, centred on the grip's: a little taller
+/// than the grip, for the name's own line and the field it is renamed in.
+const LINE: f32 = 24.;
+/// Where what follows the grip starts: a plugin's switch, or the name.
+const LEAD: f32 = INSET + GRIP + 4.;
+/// How wide and tall a small switch is.
+const SWITCH: (f32, f32) = (28., 16.);
 
 /// A step's status as DESIGN.md's badge pills: keyed from the microphone;
 /// and why it failed, in the error colour. Whether it is on is its switch's
@@ -81,7 +88,7 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
                 }))
                 .collect::<Vec<_>>()
         }
-        Step::Gain { .. } | Step::Parallel { .. } => Vec::new(),
+        Step::Gain { .. } | Step::Eq { .. } | Step::Parallel { .. } => Vec::new(),
     };
     div()
         .h_flex()
@@ -91,23 +98,54 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
         .children(badges)
 }
 
-/// The wrench and "×" in a step's top right corner, always there.
+/// The wrench and "×" in a step's top right corner, always there; before
+/// them, on an equalizer, the button that edits it in a panel over the page.
 pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> Div {
     let id = step.id();
     let remove = rust_i18n::t!("routing.remove_step", name = name(step)).to_string();
-    div().h_flex().child(step_menu(view, step, cx)).child(
-        a11y::button(format!("remove-{id}"))
-            .ghost()
-            .xsmall()
-            .icon(IconName::Close)
-            .tooltip(remove.clone())
-            .accessibility_label(remove)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let request = this.routing.remove(id);
-                this.send_audio(request);
-                cx.notify();
-            })),
-    )
+    let here = match step {
+        Step::Eq { .. } => {
+            let words = rust_i18n::t!("routing.edit_here").to_string();
+            // Lit, and pressed, while its equalizer is in the panel.
+            let docked = view.routing_editors.docked() == Some(id);
+            let button = a11y::button(format!("edit-here-{id}"))
+                .selected(docked)
+                .toggled(docked);
+            let button = match docked {
+                true => button.primary(),
+                false => button.ghost(),
+            };
+            Some(
+                button
+                    .xsmall()
+                    .icon(IconName::PictureInPicture2)
+                    .tooltip(words.clone())
+                    .accessibility_label(words)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        super::eq::dock(this, id, cx);
+                        cx.notify();
+                    })),
+            )
+        }
+        Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => None,
+    };
+    div()
+        .h_flex()
+        .children(here)
+        .child(step_menu(view, step, cx))
+        .child(
+            a11y::button(format!("remove-{id}"))
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .tooltip(remove.clone())
+                .accessibility_label(remove)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let request = this.routing.remove(id);
+                    this.send_audio(request);
+                    cx.notify();
+                })),
+        )
 }
 
 /// The grip a step called `label` is dragged by, the one place it is picked
@@ -158,10 +196,11 @@ pub(super) fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
     }
 }
 
-/// A plugin or a gain, as a connector tile: a plugin's name and status, or
-/// a gain's slider, selected by a click and a plugin opened by a double
-/// click; the "+" on its sides and under it, its corner, and the strip under
-/// it that takes a dragged step in parallel with it.
+/// A plugin, a gain, or an equalizer, as a connector tile: a plugin's name
+/// and status, a gain's slider, or an equalizer's curve, selected by a click,
+/// and a plugin or an equalizer opened by a double click; the "+" on its
+/// sides and under it, its corner, and the strip under it that takes a
+/// dragged step in parallel with it.
 pub(super) fn card(
     view: &AppView,
     step: &Step,
@@ -176,20 +215,28 @@ pub(super) fn card(
         .routing
         .status(id)
         .is_some_and(|status| status.problem.is_some());
-    // Hovered, the hairline of a card neither selected nor failed darkens,
-    // as a tile's that can be picked up: no fill or shadow, which would make
-    // it read as a button.
-    let (border, hovered) = match (selected, failed) {
+    // An equalizer in the panel wears the panel's coral outline.
+    let docked = view.routing_editors.docked() == Some(id);
+    // Hovered, the hairline of a card neither selected, docked, nor failed
+    // darkens, as a tile's that can be picked up: no fill or shadow, which
+    // would make it read as a button.
+    let (border, hovered) = match (selected || docked, failed) {
         (true, _) => (theme.primary, theme.primary),
         (false, true) => (theme.danger, theme.danger),
         (false, false) => (theme.border, lifted(cx)),
     };
     let label = name(step);
-    let plugin = matches!(step, Step::Plugin { .. });
+    // How many buttons its corner holds: an equalizer's has one more.
+    let buttons = match step {
+        Step::Eq { .. } => 3.,
+        Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => 2.,
+    };
     // A plugin that is off keeps its place, its name faded.
     let ink = match step {
         Step::Plugin { plugin, .. } if !plugin.enabled => theme.muted_foreground,
-        Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => theme.foreground,
+        Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } | Step::Parallel { .. } => {
+            theme.foreground
+        }
     };
     // A plugin's switch, before its name whether or not the card is hovered,
     // so the corner holds only what hovering brings.
@@ -200,7 +247,8 @@ pub(super) fn card(
                 div()
                     .absolute()
                     .left(px(LEAD))
-                    .top(px(STRIP + (CARD_HEIGHT - 16.) / 2.))
+                    // On the line of the grip and the name.
+                    .top(px(STRIP + INSET + (GRIP - SWITCH.1) / 2.))
                     .child(
                         Switch::new(SharedString::from(format!("enabled-{id}")))
                             .xsmall()
@@ -215,29 +263,37 @@ pub(super) fn card(
                     ),
             )
         }
-        Step::Gain { .. } | Step::Parallel { .. } => None,
+        Step::Gain { .. } | Step::Eq { .. } | Step::Parallel { .. } => None,
     };
-    // The name and pills start after the switch, or, with none, clear of the
-    // "+" on the edge.
+    // The name, and what is under it, start after the switch, or, with none,
+    // after the grip.
     let lead = match switch {
-        Some(_) => LEAD + SWITCH + 8.,
-        None => 24.,
+        Some(_) => LEAD + SWITCH.0 + 6.,
+        None => LEAD,
     };
     // Under the name, a gain's slider, kept as clear of the "+" on the right
     // edge as of the one on the left, and above the one under the card, so
     // that pressing its thumb never reaches them; or a plugin's status.
-    let (title, detail, below) = match step {
+    let (title, detail) = match step {
         Step::Gain { id, .. } => {
             let gain = rust_i18n::t!("routing.gain").to_string();
             (
                 gain.clone(),
-                // 8px more than the card's own 16px on the right: the 24px
-                // it has on the left.
-                fader(view, Level::Gain(*id), gain, cx).pr_2(),
-                PLUS / 2.,
+                // Past the card's own 16px on the right, as far in as it
+                // starts on the left.
+                fader(view, Level::Gain(*id), gain, cx).pr(px(LEAD - 16.)),
             )
         }
-        Step::Plugin { .. } | Step::Parallel { .. } => (label.clone(), badges(view, step, cx), 0.),
+        // What its bands do at a glance; it is edited in its window or panel.
+        Step::Eq { id, bands, .. } => (
+            label.clone(),
+            div().relative().h(px(20.)).mr_2().child(response(
+                shown_bands(view, *id, bands, cx),
+                Look::Card,
+                cx,
+            )),
+        ),
+        Step::Plugin { .. } | Step::Parallel { .. } => (label.clone(), badges(view, step, cx)),
     };
     let element_id = SharedString::from(format!("step-{id}"));
     let body = div()
@@ -245,11 +301,11 @@ pub(super) fn card(
         .w(px(CARD_WIDTH))
         .h(px(CARD_HEIGHT))
         .v_flex()
-        .justify_center()
-        .gap_1()
+        .gap_2()
         .pl(px(lead))
         .pr_4()
-        .pb(px(below))
+        // The name's line centred on the grip's.
+        .pt(px(INSET + (GRIP - LINE) / 2.))
         .rounded_xl()
         .border_1()
         .border_color(border)
@@ -258,22 +314,43 @@ pub(super) fn card(
         .bg(theme.background)
         .child(
             div()
+                .h(px(LINE))
+                .flex()
+                .items_center()
                 // Clear of the corner's controls by 4px, past the card's
                 // own 16px padding.
-                .pr(px(INSET + CORNER - 12.))
-                .text_base()
-                .font_medium()
-                .text_color(ink)
-                .truncate()
-                .child(title),
+                .pr(px(INSET + BUTTON * buttons - 12.))
+                .child(match view.routing.renaming == Some(id) {
+                    // Renamed in place, from its wrench.
+                    true => Input::new(&view.routing_inputs.rename)
+                        .xsmall()
+                        .id(SharedString::from(format!("rename-{id}")))
+                        .accessibility_id(SharedString::from(format!("rename-{id}")))
+                        .aria_label(rust_i18n::t!("routing.rename").to_string())
+                        .into_any_element(),
+                    false => div()
+                        .flex_1()
+                        .min_w_0()
+                        // Capitals sit low in their line: lifted 1px, they
+                        // centre on the grip and the corner's icons.
+                        .relative()
+                        .top(px(-1.))
+                        .text_base()
+                        .font_medium()
+                        .text_color(ink)
+                        .truncate()
+                        .child(title)
+                        .into_any_element(),
+                }),
         )
         .child(detail)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             // Not the diagram's click, which would let go of it again.
             cx.stop_propagation();
             this.routing.selection = Some(id);
-            if plugin && event.click_count() == 2 {
-                this.send_audio(Some(AudioRequest::OpenEditor { node: id }));
+            if event.click_count() == 2 {
+                let request = this.open_editor(id, cx);
+                this.send_audio(request);
             }
             cx.notify();
         }))

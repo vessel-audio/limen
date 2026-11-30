@@ -315,4 +315,28 @@ routing.add_branch: Add a branch to this group
 routing.add_dry: Add to this dry branch
 routing.more: Options
 routing.drag_to_move: Drag to move
+routing.add_eq: Add EQ
+routing.edit_here: Edit here
+routing.own_window: Open in its own window
+routing.rename: Rename
+routing.preset_new: New
+routing.preset_new_hint: Start again from a blank preset
+routing.preset_load: Load
+routing.preset_save: Save
+routing.preset_save_hint: Save these bands as a preset
+routing.preset_name: Preset name
+routing.preset_replace: Replace
+routing.eq: EQ
+routing.band: "Band %{number}"
+routing.shape: "Shape: %{shape}"
+routing.band_on: Band on
+routing.frequency: Frequency
+routing.band_gain: Gain
+routing.q: Q
+routing.low_cut: Low cut
+routing.low_shelf: Low shelf
+routing.bell: Bell
+routing.notch: Notch
+routing.high_shelf: High shelf
+routing.high_cut: High cut
 routing.remove_step: "Remove %{name}"

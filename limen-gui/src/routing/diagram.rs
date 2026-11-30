@@ -80,8 +80,10 @@ pub(super) fn reveal(hover: &SharedString, shown: bool, control: Div) -> Div {
 
 pub(super) fn diagram(view: &AppView, cx: &mut Context<AppView>) -> impl IntoElement {
     let rack = view.routing.rack.clone().unwrap_or_default();
-    // A slider's thumb is dragged too, but it moves no step.
-    let dragging = cx.has_active_drag() && view.routing.turning.is_none();
+    // A slider's thumb and an equalizer's point are dragged too, but they
+    // move no step.
+    let dragging =
+        cx.has_active_drag() && view.routing.turning.is_none() && view.routing.pulling.is_none();
     let theme = cx.theme();
     // What letting go would do, over the diagram rather than above it, so
     // nothing moves while it changes: a small ink pill.
@@ -284,7 +286,7 @@ pub(super) fn series(
                 Step::Parallel { id, branches } => {
                     group(view, *id, branches, (chain, index), dragging, cx).into_any_element()
                 }
-                Step::Plugin { .. } | Step::Gain { .. } => {
+                Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => {
                     card(view, step, (chain, index), dragging, cx).into_any_element()
                 }
             });

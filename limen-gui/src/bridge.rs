@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::model::{Msg, Toast};
-pub use audio::{AudioRequest, LibraryRequest};
+pub use audio::{AudioRequest, LibraryRequest, PresetRequest};
 use lifecycle::{
     StartError, StartResult, is_outdated, request_with_timeout, restart, wait_for_socket_removal,
     wait_for_termination,
@@ -142,6 +142,11 @@ pub enum BridgeEvent {
     AudioTest {
         id: u64,
         result: Result<limen_core::TestFiles, String>,
+    },
+    /// The equalizer presets saved, after a request about them.
+    AudioPresets {
+        id: u64,
+        result: Result<Vec<parametric_eq::Preset>, String>,
     },
     Toast(Toast),
 }

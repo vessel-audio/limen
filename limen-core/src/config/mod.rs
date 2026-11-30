@@ -20,6 +20,7 @@ use crate::shortcut::{Backend, Shortcut};
 
 mod audio_graph;
 mod endpoint;
+mod eq_presets;
 mod keys;
 mod legacy_graph;
 mod network;
@@ -37,6 +38,7 @@ pub(crate) use audio_graph::{
 pub(crate) use endpoint::{
     check_key_url, check_polish_root, check_polish_url, check_url_parameters, display_url,
 };
+pub use eq_presets::{eq_presets, save_eq_preset};
 pub use keys::KeyChange;
 pub(crate) use keys::{Secret, saved_keys};
 pub use network::{NetworkConfig, Proxy, ProxyLogin, ProxyMode};

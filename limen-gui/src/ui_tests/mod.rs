@@ -27,6 +27,7 @@
 
 mod daemon;
 mod dictation;
+mod eq;
 mod history;
 mod lifecycle;
 mod model_discovery;
@@ -95,7 +96,8 @@ impl Drop for Translations {
     }
 }
 
-/// The control panel's window, driven from a test.
+/// The control panel's window, or another the app opened, such as an
+/// equalizer's, driven from a test.
 pub(super) struct Ui<'a> {
     cx: &'a mut TestAppContext,
     window: AnyWindowHandle,
@@ -164,6 +166,25 @@ impl<'a> Ui<'a> {
         let snapshot = self.daemon.snapshot();
         self.receive(snapshot);
         self
+    }
+
+    /// The windows open besides the one driven, oldest first.
+    pub(super) fn others(&mut self) -> Vec<AnyWindowHandle> {
+        let driven = self.window;
+        self.cx
+            .windows()
+            .into_iter()
+            .filter(|window| *window != driven)
+            .collect()
+    }
+
+    /// Drive `window` from now on, as a user turning to it does: what is
+    /// found, clicked, and dragged is its. Returns the window driven until
+    /// now.
+    pub(super) fn turn_to(&mut self, window: AnyWindowHandle) -> AnyWindowHandle {
+        let left = std::mem::replace(&mut self.window, window);
+        self.settle();
+        left
     }
 
     /// Hand the view an event as the bridge does, then settle.
@@ -291,10 +312,17 @@ impl<'a> Ui<'a> {
         self.input(text);
     }
 
-    /// Run due timers and tasks, then draw the frame they leave behind.
+    /// Run due timers and tasks, then draw the frames they leave behind:
+    /// every window's, as the app draws each, the driven one's last.
     fn settle(&mut self) {
         self.cx.executor().advance_clock(SETTLE);
         self.cx.run_until_parked();
+        for window in self.others() {
+            // One that closes itself as it draws is gone by the next.
+            let _ = self
+                .cx
+                .update_window(window, |_, window, cx| window.render_frame(cx));
+        }
         self.cx
             .update_window(self.window, |_, window, cx| window.render_frame(cx))
             .expect("the control panel closed");

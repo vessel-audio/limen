@@ -1,7 +1,11 @@
 //! The audio requests: the daemon's plugin library, the routing graph, and
-//! the test recording.
+//! the test recording; and the equalizer presets, files the bridge reads and
+//! writes itself, as it does the config file.
 
-use limen_core::{AudioGraphView, PluginLibrary, TestFiles, request, v1};
+use limen_core::{
+    AudioGraphView, Paths, PluginLibrary, TestFiles, eq_presets, request, save_eq_preset, v1,
+};
+use parametric_eq::Preset;
 use plugin_graph::{NodeId, Rack};
 use tokio::sync::mpsc;
 
@@ -42,6 +46,15 @@ impl From<LibraryRequest> for v1::Request {
     }
 }
 
+/// What is asked of the equalizer presets.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PresetRequest {
+    /// Read the presets saved.
+    List,
+    /// Save a preset in place of any of its name.
+    Save(Preset),
+}
+
 /// A request about audio; `id` comes back in the reply so an
 /// older one cannot replace a newer one.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +69,8 @@ pub enum AudioRequest {
     OpenEditor { node: NodeId },
     /// Record the microphone for `seconds`, then process the recording.
     Test { id: u64, seconds: u32 },
+    /// Something about the equalizer presets.
+    Presets { id: u64, request: PresetRequest },
 }
 
 /// Start `audio` off the bridge loop; its reply arrives on `events`.
@@ -85,9 +100,28 @@ pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: Audio
                 id,
                 result: test(request(&paths, &v1::Request::AudioTest { seconds }).await),
             },
+            AudioRequest::Presets {
+                id,
+                request: wanted,
+            } => BridgeEvent::AudioPresets {
+                id,
+                result: presets(paths, wanted).await,
+            },
         };
         let _ = events.send(event).await;
     });
+}
+
+/// The presets saved once `wanted` is done, read and written off the bridge
+/// loop.
+async fn presets(paths: Paths, wanted: PresetRequest) -> Result<Vec<Preset>, String> {
+    tokio::task::spawn_blocking(move || match wanted {
+        PresetRequest::List => eq_presets(&paths),
+        PresetRequest::Save(preset) => save_eq_preset(&paths, preset),
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| format!("{error:#}"))
 }
 
 const UNEXPECTED: &str = "the daemon answered something else";
@@ -130,5 +164,46 @@ fn test(reply: anyhow::Result<v1::Reply>) -> Result<TestFiles, String> {
         v1::Reply::AudioTest(files) => Ok(files),
         v1::Reply::Error { message } => Err(refusal(message)),
         other => Err(format!("{UNEXPECTED}: {other:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use limen_core::Paths;
+    use parametric_eq::{Preset, starting_bands};
+
+    use super::{PresetRequest, presets};
+
+    #[tokio::test]
+    async fn a_preset_saved_through_the_bridge_is_listed_and_a_nameless_one_is_refused() {
+        let root =
+            std::env::temp_dir().join(format!("limen-bridge-presets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = Paths {
+            config_file: root.join("config.toml"),
+            socket: root.join("limen.sock"),
+            log_file: root.join("daemon.log"),
+            cache_dir: root.join("cache"),
+        };
+        let warm = Preset {
+            name: "Warm".to_string(),
+            bands: starting_bands(),
+        };
+        let saved = presets(paths.clone(), PresetRequest::Save(warm.clone())).await;
+        let nameless = presets(
+            paths.clone(),
+            PresetRequest::Save(Preset {
+                name: String::new(),
+                ..warm.clone()
+            }),
+        )
+        .await;
+        let listed = presets(paths, PresetRequest::List).await;
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            (saved, nameless.is_err(), listed),
+            (Ok(vec![warm.clone()]), true, Ok(vec![warm]))
+        );
     }
 }

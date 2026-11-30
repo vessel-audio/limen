@@ -10,6 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use limen_core::Playback;
+use plugin_graph::{Step, StepId};
 
 use super::diagram::diagram;
 use super::state::{Notice, TestState};
@@ -34,6 +35,24 @@ pub struct Playing {
 }
 
 impl AppView {
+    /// Open the editor of the step `id`, as a double click on it or its
+    /// wrench's "Edit" does: an equalizer's in a window of its own, and a
+    /// plugin's by the daemon, whose request this returns.
+    pub(super) fn open_editor(
+        &mut self,
+        id: StepId,
+        cx: &mut Context<AppView>,
+    ) -> Option<AudioRequest> {
+        match self.routing.rack.as_ref()?.step(id)? {
+            Step::Plugin { .. } => Some(AudioRequest::OpenEditor { node: id }),
+            Step::Eq { .. } => {
+                super::eq::open(self, id, cx);
+                None
+            }
+            Step::Gain { .. } | Step::Parallel { .. } => None,
+        }
+    }
+
     /// Send a request to the daemon, if there is one to send.
     pub(crate) fn send_audio(&self, request: Option<AudioRequest>) {
         if let Some(request) = request {
@@ -67,8 +86,8 @@ impl AppView {
 }
 
 /// Called as the page is drawn: ask the daemon for the graph when the page is
-/// shown, keep the levels' sliders with the rack, and let go of a recording
-/// that has played to its end.
+/// shown, keep the levels' sliders and the equalizers' windows with the rack,
+/// and let go of a recording that has played to its end.
 pub(crate) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
     let dictation = view.model.snapshot.as_ref().map(|snapshot| {
         (
@@ -82,6 +101,7 @@ pub(crate) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
     let request = view.routing.follow(view.page == Page::Routing, dictation);
     view.send_audio(request);
     super::level::follow(view, window, cx);
+    super::eq::follow(view);
     if view
         .playing
         .as_mut()

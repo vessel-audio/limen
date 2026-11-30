@@ -9,8 +9,9 @@ use tokio::sync::{mpsc, watch};
 
 use super::{Level, SAMPLE_RATE};
 
-/// The rate the graph runs at.
-pub(crate) const GRAPH_RATE: u32 = 48_000;
+/// The rate the graph runs at, which an editor draws an equalizer's curve
+/// for.
+pub const GRAPH_RATE: u32 = 48_000;
 /// Frames per block of the graph: 10 ms.
 pub(crate) const GRAPH_BLOCK: usize = 480;
 
@@ -19,6 +20,7 @@ pub(crate) const GRAPH_CONFIG: GraphConfig = GraphConfig {
     input_channels: 1,
     output_channels: 1,
     block: GRAPH_BLOCK,
+    sample_rate: GRAPH_RATE,
 };
 
 /// Called with the nodes that were passed through when a take ends.

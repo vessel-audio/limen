@@ -1,0 +1,8 @@
+[package]
+name = "parametric-eq"
+version.workspace = true
+edition.workspace = true
+description = "A parametric equalizer's bands, filters, and response, free of any application dependency"
+
+[dependencies]
+serde.workspace = true

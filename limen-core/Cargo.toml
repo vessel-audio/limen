@@ -12,6 +12,7 @@ dirs.workspace = true
 hound.workspace = true
 plugin-graph = { workspace = true, features = ["vst3"] }
 libc.workspace = true
+parametric-eq.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

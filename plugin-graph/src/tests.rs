@@ -155,6 +155,7 @@ fn mono() -> GraphConfig {
         input_channels: 1,
         output_channels: 1,
         block: BLOCK,
+        sample_rate: 48_000,
     }
 }
 

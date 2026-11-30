@@ -4440,6 +4440,7 @@ dependencies = [
  "global-hotkey",
  "hound",
  "libc",
+ "parametric-eq",
  "plugin-graph",
  "reqwest",
  "serde",
@@ -4477,6 +4478,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "parametric-eq",
  "plugin-graph",
  "rust-i18n",
  "tokio",
@@ -5670,6 +5672,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "parametric-eq"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5885,6 +5894,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 name = "plugin-graph"
 version = "0.1.0"
 dependencies = [
+ "parametric-eq",
  "serde",
  "thiserror 2.0.21",
  "toml 0.8.23",

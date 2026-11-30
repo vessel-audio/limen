@@ -63,6 +63,11 @@ pub(super) fn rack_of(graph: &GraphSpec) -> Option<Rack> {
                     plugin: plugin.clone(),
                 },
                 NodeKind::Gain { db } => Step::Gain { id: next, db: *db },
+                NodeKind::Eq { bands } => Step::Eq {
+                    id: next,
+                    name: None,
+                    bands: bands.clone(),
+                },
                 NodeKind::Input | NodeKind::Output => return None,
             });
         }

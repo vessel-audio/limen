@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::delay::DelayLine;
 use crate::error::GraphError;
-use crate::processor::{Gain, PortLayout, ProcessError, Processor};
+use crate::processor::{Equalizer, Gain, PortLayout, ProcessError, Processor};
 use crate::spec::{GraphSpec, NodeId, NodeKind};
 
 /// The signal a graph is compiled for.
@@ -17,6 +17,8 @@ pub struct GraphConfig {
     pub output_channels: usize,
     /// Frames per block.
     pub block: usize,
+    /// Frames per second, which the built-in filters are designed for.
+    pub sample_rate: u32,
 }
 
 /// A node that stopped processing and is passed through instead.
@@ -185,6 +187,14 @@ impl CompiledGraph {
                         ));
                     }
                     NodeKind::Gain { db } => (Role::Process, Box::new(Gain::from_db(*db)), true),
+                    NodeKind::Eq { bands } => (
+                        Role::Process,
+                        Box::new(Equalizer(parametric_eq::Equalizer::new(
+                            bands,
+                            config.sample_rate as f32,
+                        ))),
+                        true,
+                    ),
                     NodeKind::Plugin(plugin) => (
                         Role::Process,
                         processors
@@ -353,6 +363,7 @@ impl CompiledGraph {
             input_channels,
             output_channels,
             block,
+            sample_rate: _,
         } = self.config;
         for (expected, actual) in [
             (input_channels * block, input.len()),
