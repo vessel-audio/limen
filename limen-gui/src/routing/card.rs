@@ -198,7 +198,8 @@ pub(super) fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
 
 /// A plugin, a gain, or an equalizer, as a connector tile: a plugin's name
 /// and status, a gain's slider, or an equalizer's curve, selected by a click,
-/// and a plugin or an equalizer opened by a double click; the "+" on its
+/// and a plugin or an equalizer opened by a double click, or renamed by one on
+/// its name; the "+" on its
 /// sides and under it, its corner, and the strip under it that takes a
 /// dragged step in parallel with it.
 pub(super) fn card(
@@ -295,6 +296,39 @@ pub(super) fn card(
         ),
         Step::Plugin { .. } | Step::Parallel { .. } => (label.clone(), badges(view, step, cx)),
     };
+    // Only as wide as its text, which is all a double click renames from.
+    let named = SharedString::from(format!("name-{id}"));
+    let title = div()
+        .id(named.clone())
+        .min_w_0()
+        // Capitals sit low in their line: lifted 1px, they centre on the
+        // grip and the corner's icons.
+        .relative()
+        .top(px(-1.))
+        .text_base()
+        .font_medium()
+        .text_color(ink)
+        .truncate()
+        .child(title);
+    // A plugin's or an equalizer's name, double-clicked, is renamed in place
+    // rather than opening it, as a double click on the rest of its card does.
+    let title = match step {
+        Step::Plugin { .. } | Step::Eq { .. } => {
+            title.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.click_count() == 2 {
+                    cx.stop_propagation();
+                    this.routing.selection = Some(id);
+                    super::naming::start(this, id, window, cx);
+                    cx.notify();
+                }
+            }))
+        }
+        Step::Gain { .. } | Step::Parallel { .. } => title,
+    }
+    .test_support()
+    .accessibility_id(named)
+    .role(Role::Label)
+    .aria_label(label.clone());
     let element_id = SharedString::from(format!("step-{id}"));
     let body = div()
         .id(element_id.clone())
@@ -321,26 +355,14 @@ pub(super) fn card(
                 // own 16px padding.
                 .pr(px(INSET + BUTTON * buttons - 12.))
                 .child(match view.routing.renaming == Some(id) {
-                    // Renamed in place, from its wrench.
+                    // Renamed in place, from its wrench or its name.
                     true => Input::new(&view.routing_inputs.rename)
                         .xsmall()
                         .id(SharedString::from(format!("rename-{id}")))
                         .accessibility_id(SharedString::from(format!("rename-{id}")))
                         .aria_label(rust_i18n::t!("routing.rename").to_string())
                         .into_any_element(),
-                    false => div()
-                        .flex_1()
-                        .min_w_0()
-                        // Capitals sit low in their line: lifted 1px, they
-                        // centre on the grip and the corner's icons.
-                        .relative()
-                        .top(px(-1.))
-                        .text_base()
-                        .font_medium()
-                        .text_color(ink)
-                        .truncate()
-                        .child(title)
-                        .into_any_element(),
+                    false => title.into_any_element(),
                 }),
         )
         .child(detail)
