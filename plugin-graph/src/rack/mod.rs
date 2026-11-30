@@ -38,8 +38,13 @@ pub struct Rack {
 pub enum Step {
     /// A hosted plugin. Its side-chain, when on, is fed by the input.
     Plugin { id: StepId, plugin: PluginRef },
-    /// A mono level change.
-    Gain { id: StepId, db: f32 },
+    /// A mono level change, and the name it was given, if any.
+    Gain {
+        id: StepId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        db: f32,
+    },
     /// A mono equalizer, its bands in series, and the name it was given,
     /// if any.
     Eq {

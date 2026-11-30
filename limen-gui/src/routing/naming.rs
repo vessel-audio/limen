@@ -1,7 +1,7 @@
-//! What is named on the Audio routing page: a plugin or an equalizer renamed
-//! from its wrench or a double click on its name, on its card, which goes by
-//! that name on its card, in its
-//! menus, and in the panel and window it is edited in; a step added beside
+//! What is named on the Audio routing page: a plugin, a gain, or an
+//! equalizer renamed from its wrench or a double click on its name, on its
+//! card, which goes by that name on its card and in its menus, and an
+//! equalizer in the panel and window it is edited in; a step added beside
 //! one of its name, which is numbered so the two can be told apart; and the
 //! name a preset is saved under.
 
@@ -115,17 +115,25 @@ impl RoutingState {
             .unwrap_or_else(|| wanted.to_string())
     }
 
-    /// Name the step `id` `name`, trimmed and kept short. An equalizer whose
-    /// name is cleared goes back to being called an equalizer; a plugin
-    /// keeps the name it had. Nothing is saved when the name is as it was.
+    /// Name the step `id` `name`, trimmed and kept short. A gain or an
+    /// equalizer whose name is cleared, or named what it is called without
+    /// one, has none of its own, and so follows the interface's language; a
+    /// plugin keeps the name it had. Nothing is saved when the name is as it
+    /// was.
     pub fn rename(&mut self, id: StepId, name: &str) -> Option<AudioRequest> {
         self.renaming = None;
         let name = name.trim().chars().take(LONGEST).collect::<String>();
-        let given = Some(name.clone()).filter(|name| !name.is_empty());
-        let changed = match self.rack.as_ref()?.step(id)? {
+        let step = self.rack.as_ref()?.step(id)?;
+        let plain = match step {
+            Step::Gain { .. } => rust_i18n::t!("routing.gain").to_string(),
+            Step::Eq { .. } => rust_i18n::t!("routing.eq").to_string(),
+            Step::Plugin { .. } | Step::Parallel { .. } => String::new(),
+        };
+        let given = Some(name.clone()).filter(|name| !name.is_empty() && *name != plain);
+        let changed = match step {
             Step::Plugin { plugin, .. } => given.as_ref().is_some_and(|name| *name != plugin.name),
-            Step::Eq { name: current, .. } => *current != given,
-            Step::Gain { .. } | Step::Parallel { .. } => false,
+            Step::Gain { name: current, .. } | Step::Eq { name: current, .. } => *current != given,
+            Step::Parallel { .. } => false,
         };
         match changed {
             false => None,
@@ -134,13 +142,11 @@ impl RoutingState {
                     plugin.name = name;
                     Ok(())
                 }
-                Some(Step::Eq { name: current, .. }) => {
+                Some(Step::Gain { name: current, .. } | Step::Eq { name: current, .. }) => {
                     *current = given;
                     Ok(())
                 }
-                Some(Step::Gain { .. } | Step::Parallel { .. }) | None => {
-                    Err(EditError::NoStep(id))
-                }
+                Some(Step::Parallel { .. }) | None => Err(EditError::NoStep(id)),
             }),
         }
     }
@@ -178,6 +184,16 @@ mod tests {
         }
     }
 
+    /// `rack`, and after its steps a gain, 4, named `gain`.
+    fn and_gain(mut rack: Rack, gain: Option<&str>) -> Rack {
+        rack.steps.push(Step::Gain {
+            id: 4,
+            name: gain.map(str::to_string),
+            db: 0.,
+        });
+        rack
+    }
+
     fn showing(rack: Rack) -> RoutingState {
         let mut state = RoutingState::default();
         let Some(AudioRequest::Get { id }) = state.follow(true, None) else {
@@ -202,22 +218,33 @@ mod tests {
     }
 
     #[test]
-    fn a_step_is_renamed_trimmed_a_cleared_eq_goes_back_and_a_cleared_plugin_keeps_its_name() {
+    fn a_step_is_renamed_trimmed_a_cleared_gain_or_eq_goes_back_and_a_cleared_plugin_keeps_its_name()
+     {
         let plugin = saved(showing(routed("Comp", None)).rename(2, "  Vocal comp "));
         let eq = saved(showing(routed("Comp", None)).rename(3, "Air"));
         let cleared = saved(showing(routed("Comp", Some("Air"))).rename(3, " "));
+        let gain = saved(showing(and_gain(routed("Comp", None), None)).rename(4, "Level"));
+        let gain_cleared =
+            saved(showing(and_gain(routed("Comp", None), Some("Level"))).rename(4, ""));
+        // An equalizer named "EQ" has no name of its own, as a new one.
+        let plain = saved(showing(routed("Comp", Some("Air"))).rename(3, "EQ"));
         let unchanged = [
             showing(routed("Comp", None)).rename(2, ""),
             showing(routed("Comp", Some("Air"))).rename(3, "Air"),
+            showing(and_gain(routed("Comp", None), Some("Level"))).rename(4, "Level"),
+            showing(and_gain(routed("Comp", None), None)).rename(4, " Gain "),
         ]
         .map(|request| request.is_none());
         assert_eq!(
-            (plugin, eq, cleared, unchanged),
+            (plugin, eq, cleared, plain, gain, gain_cleared, unchanged),
             (
                 Some(routed("Vocal comp", None)),
                 Some(routed("Comp", Some("Air"))),
                 Some(routed("Comp", None)),
-                [true, true]
+                Some(routed("Comp", None)),
+                Some(and_gain(routed("Comp", None), Some("Level"))),
+                Some(and_gain(routed("Comp", None), None)),
+                [true, true, true, true]
             )
         );
     }
@@ -263,7 +290,16 @@ mod tests {
         names(&mut state, request);
         let place = end(&state);
         let request = state.insert_plugin(place, &comp);
+        names(&mut state, request);
+        let place = end(&state);
+        let request = state.insert_gain(place);
+        names(&mut state, request);
+        let place = end(&state);
+        let request = state.insert_gain(place);
         let named = names(&mut state, request);
-        assert_eq!(named, ["Comp", "EQ", "EQ-1", "EQ-2", "Comp-1"]);
+        assert_eq!(
+            named,
+            ["Comp", "EQ", "EQ-1", "EQ-2", "Comp-1", "Gain", "Gain-1"]
+        );
     }
 }

@@ -309,10 +309,15 @@ impl RoutingState {
         self.put(step, place)
     }
 
-    /// Add a gain at `place`.
+    /// Add a gain at `place`, at 0 dB. It goes by "Gain", or, beside one
+    /// that does, by the first of "Gain-1", "Gain-2", and on that no step
+    /// goes by.
     pub fn insert_gain(&mut self, place: Place) -> Option<AudioRequest> {
+        let plain = rust_i18n::t!("routing.gain").to_string();
+        let name = self.unused_name(&plain);
         let step = Step::Gain {
             id: self.fresh_step()?,
+            name: (name != plain).then_some(name),
             db: 0.,
         };
         self.put(step, place)
@@ -639,7 +644,11 @@ mod tests {
                 None,
                 None,
                 Some(Rack {
-                    steps: vec![Step::Gain { id: 2, db: 5. }]
+                    steps: vec![Step::Gain {
+                        id: 2,
+                        name: None,
+                        db: 5.,
+                    }]
                 })
             )
         );

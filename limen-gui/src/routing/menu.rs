@@ -1,8 +1,8 @@
 //! A step's wrench: the kit's dropdown menu of what can be done with the step.
-//! A plugin's or an equalizer's editor and its renaming, and a plugin's
-//! switches, checked while on; the moves that would go somewhere, leaving out
-//! the rest as a contextual menu leaves out what does not apply; and removing
-//! it.
+//! A plugin's or an equalizer's editor, renaming it or a gain, and a
+//! plugin's switches, checked while on; the moves that would go somewhere,
+//! leaving out the rest as a contextual menu leaves out what does not apply;
+//! and removing it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
@@ -91,7 +91,13 @@ pub(super) fn step_menu(
                 Act::Rename,
             ),
         ],
-        Step::Gain { .. } | Step::Parallel { .. } => Vec::new(),
+        Step::Gain { .. } => vec![entry(
+            "rename",
+            rust_i18n::t!("routing.rename").to_string(),
+            false,
+            Act::Rename,
+        )],
+        Step::Parallel { .. } => Vec::new(),
     };
     let moves = [
         ("earlier", "routing.move_earlier", Move::Earlier),

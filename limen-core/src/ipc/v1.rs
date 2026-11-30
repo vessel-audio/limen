@@ -304,7 +304,11 @@ mod tests {
             Request::AudioGraphGet,
             Request::AudioGraphSet {
                 rack: Rack {
-                    steps: vec![Step::Gain { id: 2, db: -6. }],
+                    steps: vec![Step::Gain {
+                        id: 2,
+                        name: None,
+                        db: -6.,
+                    }],
                 },
             },
             Request::AudioEditorOpen { node: 2 },

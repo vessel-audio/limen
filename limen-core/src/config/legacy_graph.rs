@@ -62,7 +62,11 @@ pub(super) fn rack_of(graph: &GraphSpec) -> Option<Rack> {
                     id: next,
                     plugin: plugin.clone(),
                 },
-                NodeKind::Gain { db } => Step::Gain { id: next, db: *db },
+                NodeKind::Gain { db } => Step::Gain {
+                    id: next,
+                    name: None,
+                    db: *db,
+                },
                 NodeKind::Eq { bands } => Step::Eq {
                     id: next,
                     name: None,
@@ -170,7 +174,11 @@ mod tests {
                             id: 4,
                             plugin: plugin(Sidechain::On)
                         },
-                        Step::Gain { id: 7, db: -3. },
+                        Step::Gain {
+                            id: 7,
+                            name: None,
+                            db: -3.,
+                        },
                     ]
                 }),
                 None,

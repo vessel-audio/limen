@@ -20,7 +20,7 @@ use gpui_kit::*;
 use plugin_graph::{ChainRef, Place, Sidechain, Step, StepId};
 
 use super::diagram::{CAPTION, CARD_HEIGHT, CARD_WIDTH, PLUS, STRIP, reveal, shown};
-use super::drop::{Preview, name, target};
+use super::drop::{Preview, label, name, target};
 use super::eq::{Look, response, shown_bands};
 use super::level::fader;
 use super::menu::step_menu;
@@ -102,7 +102,7 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
 /// them, on an equalizer, the button that edits it in a panel over the page.
 pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> Div {
     let id = step.id();
-    let remove = rust_i18n::t!("routing.remove_step", name = name(step)).to_string();
+    let remove = rust_i18n::t!("routing.remove_step", name = label(step)).to_string();
     let here = match step {
         Step::Eq { .. } => {
             let words = rust_i18n::t!("routing.edit_here").to_string();
@@ -198,10 +198,9 @@ pub(super) fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
 
 /// A plugin, a gain, or an equalizer, as a connector tile: a plugin's name
 /// and status, a gain's slider, or an equalizer's curve, selected by a click,
-/// and a plugin or an equalizer opened by a double click, or renamed by one on
-/// its name; the "+" on its
-/// sides and under it, its corner, and the strip under it that takes a
-/// dragged step in parallel with it.
+/// a plugin or an equalizer opened by a double click, and any of them renamed
+/// by one on its name; the "+" on its sides and under it, its corner, and
+/// the strip under it that takes a dragged step in parallel with it.
 pub(super) fn card(
     view: &AppView,
     step: &Step,
@@ -226,7 +225,9 @@ pub(super) fn card(
         (false, true) => (theme.danger, theme.danger),
         (false, false) => (theme.border, lifted(cx)),
     };
-    let label = name(step);
+    // What it goes by on its card, and, as assistive technology tells it
+    // apart, with a gain's level.
+    let (called, label) = (name(step), label(step));
     // How many buttons its corner holds: an equalizer's has one more.
     let buttons = match step {
         Step::Eq { .. } => 3.,
@@ -275,26 +276,19 @@ pub(super) fn card(
     // Under the name, a gain's slider, kept as clear of the "+" on the right
     // edge as of the one on the left, and above the one under the card, so
     // that pressing its thumb never reaches them; or a plugin's status.
-    let (title, detail) = match step {
+    let detail = match step {
+        // Past the card's own 16px on the right, as far in as it starts on
+        // the left.
         Step::Gain { id, .. } => {
-            let gain = rust_i18n::t!("routing.gain").to_string();
-            (
-                gain.clone(),
-                // Past the card's own 16px on the right, as far in as it
-                // starts on the left.
-                fader(view, Level::Gain(*id), gain, cx).pr(px(LEAD - 16.)),
-            )
+            fader(view, Level::Gain(*id), called.clone(), cx).pr(px(LEAD - 16.))
         }
         // What its bands do at a glance; it is edited in its window or panel.
-        Step::Eq { id, bands, .. } => (
-            label.clone(),
-            div().relative().h(px(20.)).mr_2().child(response(
-                shown_bands(view, *id, bands, cx),
-                Look::Card,
-                cx,
-            )),
-        ),
-        Step::Plugin { .. } | Step::Parallel { .. } => (label.clone(), badges(view, step, cx)),
+        Step::Eq { id, bands, .. } => div().relative().h(px(20.)).mr_2().child(response(
+            shown_bands(view, *id, bands, cx),
+            Look::Card,
+            cx,
+        )),
+        Step::Plugin { .. } | Step::Parallel { .. } => badges(view, step, cx),
     };
     // Only as wide as its text, which is all a double click renames from.
     let named = SharedString::from(format!("name-{id}"));
@@ -309,11 +303,12 @@ pub(super) fn card(
         .font_medium()
         .text_color(ink)
         .truncate()
-        .child(title);
-    // A plugin's or an equalizer's name, double-clicked, is renamed in place
-    // rather than opening it, as a double click on the rest of its card does.
+        .child(called.clone());
+    // A plugin's, a gain's, or an equalizer's name, double-clicked, is
+    // renamed in place rather than opening it, as a double click on the rest
+    // of its card does.
     let title = match step {
-        Step::Plugin { .. } | Step::Eq { .. } => {
+        Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => {
             title.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     cx.stop_propagation();
@@ -323,12 +318,12 @@ pub(super) fn card(
                 }
             }))
         }
-        Step::Gain { .. } | Step::Parallel { .. } => title,
+        Step::Parallel { .. } => title,
     }
     .test_support()
     .accessibility_id(named)
     .role(Role::Label)
-    .aria_label(label.clone());
+    .aria_label(called);
     let element_id = SharedString::from(format!("step-{id}"));
     let body = div()
         .id(element_id.clone())

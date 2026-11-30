@@ -63,12 +63,14 @@ pub(super) fn target(
         .test_support()
 }
 
-/// What a step is called on the diagram.
+/// What a step goes by: a gain's or an equalizer's name, the one it was
+/// given, if any, or else what it is.
 pub(super) fn name(step: &Step) -> String {
     match step {
         Step::Plugin { plugin, .. } => plugin.name.clone(),
-        Step::Gain { db, .. } => format!("{} {}", rust_i18n::t!("routing.gain"), decibels(*db)),
-        // The name it was given, if any.
+        Step::Gain { name, .. } => name
+            .clone()
+            .unwrap_or_else(|| rust_i18n::t!("routing.gain").to_string()),
         Step::Eq { name, .. } => name
             .clone()
             .unwrap_or_else(|| rust_i18n::t!("routing.eq").to_string()),
@@ -76,9 +78,18 @@ pub(super) fn name(step: &Step) -> String {
     }
 }
 
+/// What a step is called where it is told apart from the rest, as by
+/// assistive technology: its name, and after a gain's, its level.
+pub(super) fn label(step: &Step) -> String {
+    match step {
+        Step::Gain { db, .. } => format!("{} {}", name(step), decibels(*db)),
+        Step::Plugin { .. } | Step::Eq { .. } | Step::Parallel { .. } => name(step),
+    }
+}
+
 /// What letting go over `place` would do, in words.
 pub(super) fn describe(rack: &Rack, place: Place) -> String {
-    let named = |id| rack.step(id).map(name).unwrap_or_default();
+    let named = |id| rack.step(id).map(label).unwrap_or_default();
     match place {
         Place::Series { chain, index } => {
             let series = rack.chain(chain).unwrap_or_default();
@@ -87,10 +98,10 @@ pub(super) fn describe(rack: &Rack, place: Place) -> String {
                 series.get(index),
             ) {
                 (Some(before), _) => {
-                    rust_i18n::t!("routing.series_after", name = name(before)).to_string()
+                    rust_i18n::t!("routing.series_after", name = label(before)).to_string()
                 }
                 (None, Some(after)) => {
-                    rust_i18n::t!("routing.series_before", name = name(after)).to_string()
+                    rust_i18n::t!("routing.series_before", name = label(after)).to_string()
                 }
                 (None, None) => match chain {
                     ChainRef::Main => rust_i18n::t!("routing.series_only").to_string(),
