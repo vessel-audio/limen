@@ -113,9 +113,11 @@ impl Render for EqWindow {
     }
 }
 
-/// Called as the page is drawn: let go of what was kept for an equalizer the
-/// rack no longer holds: its window, which closes itself, its panel and
-/// where that was moved to, and its picked band.
+/// Called as the control panel is drawn: let go of what was kept for an
+/// equalizer the rack no longer holds: its window, which closes itself, its
+/// panel and where that was moved to, and its picked band. And bring the
+/// selected equalizer's panel in front, however it was selected: on its
+/// card, by pressing its panel, or by moving it.
 pub(in crate::routing) fn follow(view: &mut AppView) {
     let Some(rack) = &view.routing.rack else {
         return;
@@ -127,6 +129,17 @@ pub(in crate::routing) fn follow(view: &mut AppView) {
     editors.at.retain(|id, _| kept(id));
     editors.grab = editors.grab.filter(|(id, _)| kept(id));
     view.routing.picked.retain(|id, _| kept(id));
+    let behind = view.routing.selection.filter(|id| {
+        editors
+            .docked
+            .iter()
+            .rev()
+            .skip(1)
+            .any(|docked| docked.id == *id)
+    });
+    if let Some(id) = behind {
+        editors.raise(id);
+    }
 }
 
 /// Bring the window of the equalizer `id` to the front, opening it when it

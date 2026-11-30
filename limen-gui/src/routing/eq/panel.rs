@@ -6,10 +6,12 @@
 //! around them, one for each equalizer opened, along the bottom from the
 //! right: side by side while they fit, and past that each a step to the left
 //! of the one it would cover, never higher, so the top of the diagram's
-//! cards stays in sight. The one pressed last, or whose card's button was,
-//! comes in front of the others; it and its equalizer's card wear the same
-//! coral outline, and that button is lit, so it is plain which equalizer it
-//! edits. The button of one behind stays pressed.
+//! cards stays in sight. The selected equalizer's panel comes in front of
+//! the others and wears the coral outline its card does, and its card's
+//! button is lit, so one card and one panel are marked and it is plain which
+//! equalizer it edits. Pressing a panel, or its card's button, selects its
+//! equalizer; the button of one whose equalizer is not selected stays
+//! pressed.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
@@ -43,7 +45,7 @@ const CASCADE: f32 = HEADER;
 
 /// Edit the equalizer `id` in its panel, in front of the others, moving it
 /// out of its window when one is open: an equalizer is edited in one place
-/// at a time.
+/// at a time. Its card's button reaches its card too, which selects it.
 pub(in crate::routing) fn dock(view: &mut AppView, id: StepId, cx: &mut Context<AppView>) {
     let editors = &mut view.routing_editors;
     if let Some(window) = editors.windows.remove(&id) {
@@ -53,8 +55,9 @@ pub(in crate::routing) fn dock(view: &mut AppView, id: StepId, cx: &mut Context<
     refresh(view);
 }
 
-/// The panels, from the one at the back to the one in front, each while the
-/// rack holds its equalizer; and, while any is open, what moves the one
+/// The panels, from the one at the back to the one in front, which is the
+/// selected equalizer's when it has one, each while the rack holds its
+/// equalizer; and, while any is open, what moves the one
 /// whose header is held, wherever the pointer goes, not only over the
 /// panel, which may lag a frame behind it.
 pub(crate) fn floating(
@@ -62,15 +65,14 @@ pub(crate) fn floating(
     window: &Window,
     cx: &mut Context<AppView>,
 ) -> Vec<AnyElement> {
-    let docked = &view.routing_editors.docked;
-    let count = docked.len();
-    let mut panels = docked
+    let mut panels = view
+        .routing_editors
+        .docked
         .iter()
-        .enumerate()
-        .filter_map(|(place, docked)| {
-            let shown = match place + 1 == count {
-                true => Panel::Front,
-                false => Panel::Behind,
+        .filter_map(|docked| {
+            let shown = match view.routing.selection == Some(docked.id) {
+                true => Panel::Lit,
+                false => Panel::Open,
             };
             panel(view, *docked, shown, window, cx)
         })
@@ -123,8 +125,8 @@ pub(crate) fn floating(
     panels
 }
 
-/// The panel of the equalizer `docked`, `shown` in front of the others or
-/// behind one, while the rack holds it.
+/// The panel of the equalizer `docked`, `shown` lit, as the selected
+/// equalizer's, or not, while the rack holds it.
 fn panel(
     view: &AppView,
     Docked { id, slot }: Docked,
@@ -163,10 +165,11 @@ fn panel(
         )),
     );
     let theme = cx.theme();
-    // Coral, on its outline and its mark, only in front, as on its card.
+    // Coral, on its outline and its mark, only while its equalizer is
+    // selected, as on its card.
     let (outline, mark) = match shown {
-        Panel::Front => (theme.primary, theme.primary),
-        Panel::Behind | Panel::Closed => (theme.border, theme.muted_foreground),
+        Panel::Lit => (theme.primary, theme.primary),
+        Panel::Open | Panel::Closed => (theme.border, theme.muted_foreground),
     };
     let key = |part: &str| SharedString::from(format!("eq-{id}-{part}"));
     let (out, close, hint) = (
@@ -175,8 +178,8 @@ fn panel(
         rust_i18n::t!("routing.drag_to_move").to_string(),
     );
     // The bar the panel is moved by: a grip, as a step's, then the mark on
-    // its equalizer's card's button, coral in front, and the equalizer's
-    // name, with no fill, as it is not a button.
+    // its equalizer's card's button, coral while it is selected, and the
+    // equalizer's name, with no fill, as it is not a button.
     let header = div()
         .id(key("panel-header"))
         .h_flex()
@@ -267,16 +270,12 @@ fn panel(
             // Nothing under it, a page or a panel behind, is hovered,
             // clicked, or scrolled through it.
             .occlude()
-            // Pressed anywhere, it comes in front of the others, before
-            // what is pressed sees the press.
+            // Pressed anywhere, it selects its equalizer, and so comes in
+            // front of the others, before what is pressed sees the press.
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                let editors = &mut this.routing_editors;
-                match editors.panel(id) {
-                    Panel::Behind => {
-                        editors.raise(id);
-                        cx.notify();
-                    }
-                    Panel::Front | Panel::Closed => {}
+                if this.routing.selection != Some(id) {
+                    this.routing.selection = Some(id);
+                    cx.notify();
                 }
             }))
             .child(header)
@@ -286,8 +285,8 @@ fn panel(
             .role(Role::Group)
             .aria_label(label)
             .aria_selected(match shown {
-                Panel::Front => true,
-                Panel::Behind | Panel::Closed => false,
+                Panel::Lit => true,
+                Panel::Open | Panel::Closed => false,
             })
             .into_any_element(),
     )
