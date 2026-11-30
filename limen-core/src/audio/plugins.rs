@@ -711,10 +711,18 @@ mod tests {
         let paths = scratch("chains-set");
         let chains = registry(paths.clone());
         let gain = Rack {
-            steps: vec![Step::Gain { id: 2, db: -6. }],
+            steps: vec![Step::Gain {
+                id: 2,
+                name: None,
+                db: -6.,
+            }],
         };
         let mut repeated = gain.clone();
-        repeated.steps.push(Step::Gain { id: 2, db: 3. });
+        repeated.steps.push(Step::Gain {
+            id: 2,
+            name: None,
+            db: 3.,
+        });
 
         let saved = chains.set_graph(gain.clone());
         let refused = chains.set_graph(repeated).err();

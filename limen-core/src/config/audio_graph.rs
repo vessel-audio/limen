@@ -158,7 +158,11 @@ mod tests {
             steps: vec![Step::Parallel {
                 id: 3,
                 branches: vec![
-                    Branch::of(vec![Step::Gain { id: 2, db: -6. }]),
+                    Branch::of(vec![Step::Gain {
+                        id: 2,
+                        name: None,
+                        db: -6.,
+                    }]),
                     Branch::of(Vec::new()),
                 ],
             }],
@@ -203,7 +207,11 @@ mod tests {
             ),
             (
                 Rack {
-                    steps: vec![Step::Gain { id: 2, db: -6. }]
+                    steps: vec![Step::Gain {
+                        id: 2,
+                        name: None,
+                        db: -6.,
+                    }]
                 },
                 true,
                 Rack::default(),

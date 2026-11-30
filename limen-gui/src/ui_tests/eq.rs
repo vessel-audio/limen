@@ -10,7 +10,9 @@ use gpui_kit::{AnyWindowHandle, TestAppContext, point, px};
 use parametric_eq::{Band, Preset, Shape, starting_bands};
 use plugin_graph::{PluginRef, Rack, Step};
 
-use super::routing::{add, from_menu, open_with, plugin, rack, save_answered, saved, slide};
+use super::routing::{
+    add, from_menu, into_sight, open_with, plugin, rack, save_answered, saved, slide,
+};
 use super::{Daemon, Ui};
 use crate::bridge::{AudioRequest, BridgeCommand, BridgeEvent, PresetRequest};
 
@@ -19,6 +21,15 @@ fn eq(id: u32, bands: Vec<Band>) -> Step {
         id,
         name: None,
         bands,
+    }
+}
+
+/// A gain, 4, at -3 dB, named `name`.
+fn gain(name: Option<&str>) -> Step {
+    Step::Gain {
+        id: 4,
+        name: name.map(str::to_string),
+        db: -3.,
     }
 }
 
@@ -393,11 +404,13 @@ fn a_preset_is_named_and_saved_in_an_eqs_own_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_plugin_and_an_eq_renamed_from_their_wrench_go_by_their_new_names(cx: &mut TestAppContext) {
+fn a_plugin_an_eq_and_a_gain_renamed_from_their_wrench_go_by_their_new_names(
+    cx: &mut TestAppContext,
+) {
     let mut ui = Ui::connected(cx, Daemon::default());
     open_with(
         &mut ui,
-        rack(vec![plugin(2, "Comp"), eq(3, starting_bands())]),
+        rack(vec![plugin(2, "Comp"), eq(3, starting_bands()), gain(None)]),
         vec![],
     );
     from_menu(&mut ui, 2, "menu-rename");
@@ -408,6 +421,12 @@ fn a_plugin_and_an_eq_renamed_from_their_wrench_go_by_their_new_names(cx: &mut T
     ui.retype("rename-3", "Air");
     ui.press("enter");
     let eq_renamed = save_answered(&mut ui);
+    // The third card is past the diagram's edge.
+    into_sight(&mut ui, "more-4");
+    from_menu(&mut ui, 4, "menu-rename");
+    ui.retype("rename-4", "Level");
+    ui.press("enter");
+    let gain_renamed = save_answered(&mut ui);
     ui.click("edit-here-3");
     presets_read(&mut ui, vec![]);
     let named = Step::Eq {
@@ -426,18 +445,23 @@ fn a_plugin_and_an_eq_renamed_from_their_wrench_go_by_their_new_names(cx: &mut T
         },
         other => other,
     };
+    // A gain's card says its level after its name.
     assert_eq!(
         (
             plugin_renamed,
             eq_renamed,
+            gain_renamed,
             ui.label("step-3"),
-            ui.label("eq-panel")
+            ui.label("eq-panel"),
+            ui.label("step-4")
         ),
         (
-            rack(vec![comp.clone(), eq(3, starting_bands())]),
-            rack(vec![comp, named]),
+            rack(vec![comp.clone(), eq(3, starting_bands()), gain(None)]),
+            rack(vec![comp.clone(), named.clone(), gain(None)]),
+            rack(vec![comp, named, gain(Some("Level"))]),
             "Air".to_string(),
-            "Air".to_string()
+            "Air".to_string(),
+            "Level -3 dB".to_string()
         )
     );
 }
@@ -447,7 +471,7 @@ fn a_double_click_on_a_cards_name_renames_it_rather_than_opening_it(cx: &mut Tes
     let mut ui = Ui::connected(cx, Daemon::default());
     open_with(
         &mut ui,
-        rack(vec![plugin(2, "Comp"), eq(3, starting_bands())]),
+        rack(vec![plugin(2, "Comp"), eq(3, starting_bands()), gain(None)]),
         vec![],
     );
     ui.double_click("name-3");
@@ -460,6 +484,16 @@ fn a_double_click_on_a_cards_name_renames_it_rather_than_opening_it(cx: &mut Tes
     ui.input("Vocal comp");
     ui.press("enter");
     let plugin_renamed = save_answered(&mut ui);
+    // The third card is past the diagram's edge. A gain's field starts from
+    // its name alone, not its level: kept as it is, nothing is saved.
+    into_sight(&mut ui, "name-4");
+    ui.double_click("name-4");
+    ui.press("enter");
+    let gain_kept = ui.sent().is_empty();
+    ui.double_click("name-4");
+    ui.input("Level");
+    ui.press("enter");
+    let gain_renamed = save_answered(&mut ui);
     let named = Step::Eq {
         id: 3,
         name: Some("Air".to_string()),
@@ -476,10 +510,18 @@ fn a_double_click_on_a_cards_name_renames_it_rather_than_opening_it(cx: &mut Tes
         other => other,
     };
     assert_eq!(
-        (eq_renamed, plugin_renamed, ui.others().is_empty()),
         (
-            rack(vec![plugin(2, "Comp"), named.clone()]),
-            rack(vec![comp, named]),
+            gain_kept,
+            eq_renamed,
+            plugin_renamed,
+            gain_renamed,
+            ui.others().is_empty()
+        ),
+        (
+            true,
+            rack(vec![plugin(2, "Comp"), named.clone(), gain(None)]),
+            rack(vec![comp.clone(), named.clone(), gain(None)]),
+            rack(vec![comp, named, gain(Some("Level"))]),
             true
         )
     );

@@ -73,7 +73,7 @@ impl Builder<'_> {
                     _ => port(*id, 0),
                 }
             }
-            Step::Gain { id, db } => {
+            Step::Gain { id, db, .. } => {
                 self.nodes.push(node(*id, NodeKind::Gain { db: *db }));
                 self.wire(tap, port(*id, 0));
                 port(*id, 0)

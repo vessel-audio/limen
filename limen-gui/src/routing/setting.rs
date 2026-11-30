@@ -119,7 +119,7 @@ impl RoutingState {
             .iter()
             .flat_map(Rack::all_steps)
             .flat_map(|step| match step {
-                Step::Gain { id, db } => vec![(Level::Gain(*id), *db)],
+                Step::Gain { id, db, .. } => vec![(Level::Gain(*id), *db)],
                 Step::Parallel { id, branches } => branches
                     .iter()
                     .enumerate()

@@ -115,7 +115,7 @@ pub(super) fn from_menu(ui: &mut Ui, id: u32, item: &str) {
 }
 
 /// Scroll the diagram sideways, as a user would, until `id` is in sight.
-fn into_sight(ui: &mut Ui, id: &str) {
+pub(super) fn into_sight(ui: &mut Ui, id: &str) {
     let shown = ui.find("routing-diagram").bounds();
     let past = (ui.find(id).bounds().right() + px(16.) - shown.right()).max(px(0.));
     ui.scroll("routing-diagram", ScrollDelta::Pixels(point(-past, px(0.))));
@@ -211,7 +211,14 @@ fn the_plus_on_each_side_and_under_a_plugin_adds_before_it_and_in_parallel_with_
                 plugin(3, "Eq"),
                 group(
                     5,
-                    vec![vec![plugin(2, "Gate")], vec![Step::Gain { id: 4, db: 0. }]]
+                    vec![
+                        vec![plugin(2, "Gate")],
+                        vec![Step::Gain {
+                            id: 4,
+                            name: None,
+                            db: 0.,
+                        }]
+                    ]
                 )
             ]),
         )
@@ -242,7 +249,11 @@ fn a_group_takes_a_new_branch_from_its_plus_and_a_dry_branch_takes_a_plugin_from
                 vec![
                     vec![plugin(2, "Gate")],
                     vec![plugin(6, "Eq")],
-                    vec![Step::Gain { id: 7, db: 0. }]
+                    vec![Step::Gain {
+                        id: 7,
+                        name: None,
+                        db: 0.,
+                    }]
                 ]
             )]),
         )
@@ -478,7 +489,15 @@ fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_i
     cx: &mut TestAppContext,
 ) {
     let mut ui = Ui::connected(cx, Daemon::default());
-    open_with(&mut ui, rack(vec![Step::Gain { id: 2, db: 0. }]), vec![]);
+    open_with(
+        &mut ui,
+        rack(vec![Step::Gain {
+            id: 2,
+            name: None,
+            db: 0.,
+        }]),
+        vec![],
+    );
     // Its thumb is pressed clear of the "+" laid under the card.
     let clear =
         ui.find("gain-2-slider").bounds().bottom() <= ui.find("add-parallel-2").bounds().top();
@@ -493,7 +512,11 @@ fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_i
         (clear, louder, shown, ui.label("gain-2")),
         (
             true,
-            rack(vec![Step::Gain { id: 2, db: 12. }]),
+            rack(vec![Step::Gain {
+                id: 2,
+                name: None,
+                db: 12.,
+            }]),
             "+12 dB".to_string(),
             "+0 dB".to_string()
         )
@@ -504,7 +527,11 @@ fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_i
 fn a_double_click_on_a_levels_decibels_or_its_slider_puts_it_back_at_0_db(cx: &mut TestAppContext) {
     let routed = |gain: f32, volume: f32| {
         rack(vec![
-            Step::Gain { id: 2, db: gain },
+            Step::Gain {
+                id: 2,
+                name: None,
+                db: gain,
+            },
             Step::Parallel {
                 id: 5,
                 branches: vec![
@@ -629,7 +656,14 @@ fn only_one_save_is_out_at_a_time_and_what_was_edited_meanwhile_follows_it(
     let (_, follow) = saved(ui.sent());
     assert_eq!(
         (waiting, follow),
-        (vec![], rack(vec![Step::Gain { id: 2, db: 24. }]))
+        (
+            vec![],
+            rack(vec![Step::Gain {
+                id: 2,
+                name: None,
+                db: 24.,
+            }])
+        )
     );
 }
 

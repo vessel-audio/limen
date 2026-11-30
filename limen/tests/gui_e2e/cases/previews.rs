@@ -22,9 +22,9 @@ pub fn the_routing_page_in_dark() -> Result<()> {
     routing(SystemScheme::PreferDark)
 }
 
-/// A plugin keyed by the microphone, a gain, a parallel group with a plugin
-/// and an equalizer, a plugin switched off whose name is too long for its
-/// card, and an equalizer renamed, its bands raised and cut.
+/// A plugin keyed by the microphone, a gain renamed, a parallel group with a
+/// plugin and an equalizer, a plugin switched off whose name is too long for
+/// its card, and an equalizer renamed, its bands raised and cut.
 fn gallery() -> Rack {
     let plugin = |name: &str| PluginRef {
         path: format!("/plugins/{name}.vst3"),
@@ -45,7 +45,11 @@ fn gallery() -> Rack {
                     ..plugin("Compressor")
                 },
             },
-            Step::Gain { id: 3, db: -3. },
+            Step::Gain {
+                id: 3,
+                name: Some("Trim".to_string()),
+                db: -3.,
+            },
             Step::Parallel {
                 id: 4,
                 branches: vec![

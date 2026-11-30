@@ -170,7 +170,15 @@ fn an_empty_rack_is_the_graph_that_changes_nothing() {
 #[test]
 fn steps_in_series_run_one_after_another() {
     let (out, _) = run(
-        &rack(vec![plugin(2), Step::Gain { id: 3, db: 0. }, plugin(4)]),
+        &rack(vec![
+            plugin(2),
+            Step::Gain {
+                id: 3,
+                name: None,
+                db: 0.,
+            },
+            plugin(4),
+        ]),
         vec![(2, Fake::scaling(2.)), (4, Fake::scaling(3.))],
     );
     assert!(close(&out, &scaled(6.)), "{out:?}");
@@ -257,6 +265,7 @@ fn a_rack_with_repeated_reserved_or_lone_steps_is_refused() {
             rack(vec![lone]).validate(),
             rack(vec![Step::Gain {
                 id: 2,
+                name: None,
                 db: f32::NAN
             }])
             .validate(),
@@ -480,7 +489,11 @@ fn a_nested_rack_keeps_its_shape_through_toml() {
                     group(
                         8,
                         vec![
-                            vec![Step::Gain { id: 4, db: -3. }],
+                            vec![Step::Gain {
+                                id: 4,
+                                name: None,
+                                db: -3.,
+                            }],
                             vec![Step::Eq {
                                 id: 5,
                                 name: Some("Voice".to_string()),
