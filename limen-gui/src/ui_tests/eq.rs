@@ -1,6 +1,7 @@
 //! The equalizer on the Audio routing page: added from a "+" like any step,
 //! and edited in a window of its own, opened as a plugin's editor is, or in a
-//! panel floating over the page, opened from its card's button, by
+//! panel floating over the page, opened from its card's button, one for each
+//! equalizer, by
 //! dragging its bands' points across its curve and by the picked band's
 //! shape, switch, and sliders, and from its presets. As with a gain, each
 //! edit is saved once, where it is let go. An editor reads the presets as it
@@ -223,18 +224,18 @@ fn an_eqs_card_button_edits_it_in_a_panel_moved_by_its_header_that_keeps_clicks_
     presets_read(&mut ui, vec![]);
     let alone = ui.others().is_empty();
     let lit = ui.find("edit-here-2").checked();
-    let before = ui.find("eq-panel").bounds().origin;
-    let grab = ui.find("eq-panel-header").bounds().center();
+    let before = ui.find("eq-2-panel").bounds().origin;
+    let grab = ui.find("eq-2-panel-header").bounds().center();
     ui.drag(grab, point(grab.x - px(100.), grab.y - px(60.)));
-    let moved = ui.find("eq-panel").bounds().origin - before;
+    let moved = ui.find("eq-2-panel").bounds().origin - before;
     let unsaved = ui.sent().is_empty();
     // Moved over the diagram, a click on it does not reach the diagram,
     // which would let go of the selected step.
     let over = ui
         .find("routing-diagram")
         .bounds()
-        .contains(&ui.find("eq-panel-header").bounds().center());
-    ui.click("eq-panel-header");
+        .contains(&ui.find("eq-2-panel-header").bounds().center());
+    ui.click("eq-2-panel-header");
     let kept = (over, ui.find("step-2").checked());
     // Band 6, which starts off: moved, it is turned on in the same save.
     let curve = ui.find("eq-2-curve").bounds();
@@ -247,7 +248,7 @@ fn an_eqs_card_button_edits_it_in_a_panel_moved_by_its_header_that_keeps_clicks_
         ),
     );
     let (_, edited) = saved(ui.sent());
-    ui.click("eq-panel-close");
+    ui.click("eq-2-panel-close");
     assert_eq!(
         (
             alone,
@@ -256,7 +257,7 @@ fn an_eqs_card_button_edits_it_in_a_panel_moved_by_its_header_that_keeps_clicks_
             unsaved,
             kept,
             edited,
-            ui.try_find("eq-panel").is_some(),
+            ui.try_find("eq-2-panel").is_some(),
             ui.find("edit-here-2").checked()
         ),
         (
@@ -281,16 +282,113 @@ fn an_eqs_card_button_edits_it_in_a_panel_moved_by_its_header_that_keeps_clicks_
 }
 
 #[gpui_kit::test]
+fn eqs_in_panels_at_once_open_along_the_bottom_and_the_one_pressed_comes_in_front(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(
+        &mut ui,
+        rack(vec![eq(2, starting_bands()), eq(3, starting_bands())]),
+        vec![],
+    );
+    // For each equalizer: whether its panel is the one in front, and
+    // whether its card's button is pressed.
+    let shown = |ui: &mut Ui| {
+        [2, 3].map(|id| {
+            (
+                ui.try_find(&format!("eq-{id}-panel"))
+                    .and_then(|panel| panel.selected()),
+                ui.find(&format!("edit-here-{id}")).checked(),
+            )
+        })
+    };
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    ui.click("edit-here-3");
+    presets_read(&mut ui, vec![]);
+    // The control panel is too narrow for two side by side: the second
+    // opens a step to the left of the first, no higher.
+    let apart = ui.find("eq-2-panel").bounds().origin - ui.find("eq-3-panel").bounds().origin;
+    let opened = shown(&mut ui);
+    // Its card's button brings one behind in front.
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let raised = shown(&mut ui);
+    // So does a press anywhere on it: here its grip, which the other leaves
+    // in sight.
+    ui.click("eq-3-panel-grip");
+    let pressed = shown(&mut ui);
+    // Where they overlap, a press reaches only the one in front: the middle
+    // of the one behind is under it.
+    ui.click("eq-2-panel");
+    let covered = shown(&mut ui);
+    ui.click("eq-3-panel-close");
+    let closed = shown(&mut ui);
+    let (front, behind) = ((Some(true), Some(true)), (Some(false), Some(true)));
+    assert_eq!(
+        (apart, opened, raised, pressed, covered, closed),
+        (
+            point(px(36.), px(0.)),
+            [behind, front],
+            [front, behind],
+            [behind, front],
+            [behind, front],
+            [front, (None, Some(false))]
+        )
+    );
+}
+
+#[gpui_kit::test]
+fn a_panel_keeps_its_place_until_dragged_alone_and_a_closed_ones_place_is_free_again(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(
+        &mut ui,
+        rack(vec![eq(2, starting_bands()), eq(3, starting_bands())]),
+        vec![],
+    );
+    let at = |ui: &mut Ui, id: u32| ui.find(&format!("eq-{id}-panel")).bounds().origin;
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let first = at(&mut ui, 2);
+    // Pressed without moving, it keeps its place, which the next opened
+    // does not take.
+    ui.click("eq-2-panel-grip");
+    ui.click("edit-here-3");
+    presets_read(&mut ui, vec![]);
+    let apart = first - at(&mut ui, 3);
+    // Closed, its place is the next one opened's: here its own again.
+    ui.click("eq-2-panel-close");
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let back = at(&mut ui, 2) == first;
+    // Dragged, only it moves.
+    let other = at(&mut ui, 3);
+    let grab = ui.find("eq-2-panel-header").bounds().center();
+    ui.drag(grab, point(grab.x - px(100.), grab.y));
+    let dragged = (at(&mut ui, 2) - first, at(&mut ui, 3) == other);
+    assert_eq!(
+        (apart, back, dragged),
+        (
+            point(px(36.), px(0.)),
+            true,
+            (point(px(-100.), px(0.)), true)
+        )
+    );
+}
+
+#[gpui_kit::test]
 fn an_eq_is_edited_in_the_panel_or_its_window_never_both_and_its_panel_closes_when_it_is_removed(
     cx: &mut TestAppContext,
 ) {
     let mut ui = Ui::connected(cx, Daemon::default());
     open_with(&mut ui, rack(vec![eq(2, starting_bands())]), vec![]);
     // How many windows it has, and whether the panel is open.
-    let where_ = |ui: &mut Ui| (ui.others().len(), ui.try_find("eq-panel").is_some());
+    let where_ = |ui: &mut Ui| (ui.others().len(), ui.try_find("eq-2-panel").is_some());
     ui.click("edit-here-2");
     presets_read(&mut ui, vec![]);
-    ui.click("eq-panel-out");
+    ui.click("eq-2-panel-out");
     presets_read(&mut ui, vec![]);
     let out = where_(&mut ui);
     ui.click("edit-here-2");
@@ -452,7 +550,7 @@ fn a_plugin_an_eq_and_a_gain_renamed_from_their_wrench_go_by_their_new_names(
             eq_renamed,
             gain_renamed,
             ui.label("step-3"),
-            ui.label("eq-panel"),
+            ui.label("eq-3-panel"),
             ui.label("step-4")
         ),
         (

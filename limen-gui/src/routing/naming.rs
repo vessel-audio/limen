@@ -1,9 +1,9 @@
 //! What is named on the Audio routing page: a plugin, a gain, or an
 //! equalizer renamed from its wrench or a double click on its name, on its
 //! card, which goes by that name on its card and in its menus, and an
-//! equalizer in the panel and window it is edited in; a step added beside
-//! one of its name, which is numbered so the two can be told apart; and the
-//! name a preset is saved under.
+//! equalizer in its panel and window; a step added beside one of its name,
+//! which is numbered so the two can be told apart; and the name a preset is
+//! saved under.
 
 use std::collections::HashSet;
 
@@ -23,7 +23,8 @@ const LONGEST: usize = 64;
 pub struct Inputs {
     /// The name of the step being renamed, on its card.
     pub(super) rename: Entity<InputState>,
-    /// The name of a preset being saved from the panel.
+    /// The name of a preset being saved from a panel, which one at a time
+    /// is.
     pub(super) preset: Entity<InputState>,
 }
 

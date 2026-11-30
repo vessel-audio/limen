@@ -1,8 +1,8 @@
 //! The window an equalizer is edited in, a window of its own as a plugin's
 //! editor is: opened by a double click on its card, from its wrench, or out
-//! of the panel, brought to the front when it is open already, and closed
+//! of its panel, brought to the front when it is open already, and closed
 //! with the equalizer, with the control panel, or as the equalizer moves into
-//! the panel. What it shows and changes is the control panel's rack, so the
+//! a panel. What it shows and changes is the control panel's rack, so the
 //! card and the window always agree.
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -114,8 +114,8 @@ impl Render for EqWindow {
 }
 
 /// Called as the page is drawn: let go of what was kept for an equalizer the
-/// rack no longer holds: its window, which closes itself, the panel, and its
-/// picked band.
+/// rack no longer holds: its window, which closes itself, its panel and
+/// where that was moved to, and its picked band.
 pub(in crate::routing) fn follow(view: &mut AppView) {
     let Some(rack) = &view.routing.rack else {
         return;
@@ -123,19 +123,18 @@ pub(in crate::routing) fn follow(view: &mut AppView) {
     let kept = |id: &StepId| matches!(rack.step(*id), Some(Step::Eq { .. }));
     let editors = &mut view.routing_editors;
     editors.windows.retain(|id, _| kept(id));
-    editors.docked = editors.docked.filter(kept);
+    editors.docked.retain(|docked| kept(&docked.id));
+    editors.at.retain(|id, _| kept(id));
+    editors.grab = editors.grab.filter(|(id, _)| kept(id));
     view.routing.picked.retain(|id, _| kept(id));
 }
 
 /// Bring the window of the equalizer `id` to the front, opening it when it
-/// is not open, and out of the panel when it is open there.
+/// is not open, and out of its panel when it is open there.
 pub(in crate::routing) fn open(view: &mut AppView, id: StepId, cx: &mut Context<AppView>) {
     refresh(view);
     let editors = &mut view.routing_editors;
-    if editors.docked == Some(id) {
-        editors.docked = None;
-        editors.grab = None;
-    }
+    editors.close(id);
     let raised = editors.windows.get(&id).is_some_and(|window| {
         window
             .update(cx, |_, window, _| window.activate_window())
