@@ -441,3 +441,46 @@ fn a_plugin_and_an_eq_renamed_from_their_wrench_go_by_their_new_names(cx: &mut T
         )
     );
 }
+
+#[gpui_kit::test]
+fn a_double_click_on_a_cards_name_renames_it_rather_than_opening_it(cx: &mut TestAppContext) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(
+        &mut ui,
+        rack(vec![plugin(2, "Comp"), eq(3, starting_bands())]),
+        vec![],
+    );
+    ui.double_click("name-3");
+    // Its name is selected, so typing replaces it.
+    ui.input("Air");
+    // Another's name double-clicked keeps what was typed, as leaving the
+    // field does.
+    ui.double_click("name-2");
+    let eq_renamed = save_answered(&mut ui);
+    ui.input("Vocal comp");
+    ui.press("enter");
+    let plugin_renamed = save_answered(&mut ui);
+    let named = Step::Eq {
+        id: 3,
+        name: Some("Air".to_string()),
+        bands: starting_bands(),
+    };
+    let comp = match plugin(2, "Comp") {
+        Step::Plugin { id, plugin } => Step::Plugin {
+            id,
+            plugin: PluginRef {
+                name: "Vocal comp".to_string(),
+                ..plugin
+            },
+        },
+        other => other,
+    };
+    assert_eq!(
+        (eq_renamed, plugin_renamed, ui.others().is_empty()),
+        (
+            rack(vec![plugin(2, "Comp"), named.clone()]),
+            rack(vec![comp, named]),
+            true
+        )
+    );
+}

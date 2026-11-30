@@ -1,5 +1,6 @@
 //! What is named on the Audio routing page: a plugin or an equalizer renamed
-//! from its wrench, on its card, which goes by that name on its card, in its
+//! from its wrench or a double click on its name, on its card, which goes by
+//! that name on its card, in its
 //! menus, and in the panel and window it is edited in; a step added beside
 //! one of its name, which is numbered so the two can be told apart; and the
 //! name a preset is saved under.
@@ -67,13 +68,20 @@ impl Inputs {
 }
 
 /// Rename the step `id` on its card, starting from the name it goes by,
-/// selected so that typing replaces it.
+/// selected so that typing replaces it. A step being renamed already keeps
+/// what was typed for it, as it would once its field is left: the field
+/// moves to `id` still focused, so it never is.
 pub(super) fn start(
     view: &mut AppView,
     id: StepId,
     window: &mut Window,
     cx: &mut Context<AppView>,
 ) {
+    if let Some(was) = view.routing.renaming {
+        let typed = view.routing_inputs.rename.read(cx).value().to_string();
+        let request = view.routing.rename(was, &typed);
+        view.send_audio(request);
+    }
     let Some(current) = view
         .routing
         .rack
