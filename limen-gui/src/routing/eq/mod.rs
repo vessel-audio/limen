@@ -1,8 +1,8 @@
 //! The equalizer, Limen's own: its card shows the curve its bands make, and
 //! a double click on it, or its wrench's "Edit", opens its editor in a window
 //! of its own, as a plugin's opens; the button on its card opens it instead
-//! in a panel floating inside the control panel, one for each equalizer, the
-//! one in front marked alike with its card. In
+//! in a panel floating inside the control panel, one for each equalizer; the
+//! selected equalizer's is in front, marked alike with its card. In
 //! either its presets are along the top and the curve is drawn large, with a
 //! point for each band that is dragged to set the band's frequency and gain,
 //! and under it the picked band's shape, its switch, and its frequency, gain,
@@ -22,6 +22,8 @@ use std::collections::HashMap;
 
 use gpui_kit::{AnyWindowHandle, Pixels, Point};
 use plugin_graph::StepId;
+
+use crate::app::AppView;
 
 pub(super) use curve::{Look, response, shown_bands};
 pub(super) use panel::dock;
@@ -57,26 +59,33 @@ struct Docked {
     slot: usize,
 }
 
-/// Where an equalizer's panel is, as its card shows it.
+/// An equalizer's panel, as it and its card's button show it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Panel {
-    /// In front of the others, the one its card's coral outline goes with.
-    Front,
-    /// Open behind another.
-    Behind,
+    /// Open, and its equalizer is the selected step: in front of the others,
+    /// and coral, as the selected card is, so the one lit card goes with the
+    /// one lit panel.
+    Lit,
+    /// Open, while another step, or none, is selected.
+    Open,
     Closed,
 }
 
-impl Editors {
-    /// Where the panel of the equalizer `id` is.
-    pub(super) fn panel(&self, id: StepId) -> Panel {
-        match self.docked.iter().rposition(|docked| docked.id == id) {
-            Some(place) if place + 1 == self.docked.len() => Panel::Front,
-            Some(_) => Panel::Behind,
-            None => Panel::Closed,
-        }
+/// The panel of the equalizer `id`.
+pub(super) fn panel_of(view: &AppView, id: StepId) -> Panel {
+    let open = view
+        .routing_editors
+        .docked
+        .iter()
+        .any(|docked| docked.id == id);
+    match (open, view.routing.selection == Some(id)) {
+        (true, true) => Panel::Lit,
+        (true, false) => Panel::Open,
+        (false, true | false) => Panel::Closed,
     }
+}
 
+impl Editors {
     /// Bring the panel of the equalizer `id` in front of the others, opening
     /// it when it is closed: where it was moved to before, or else in the
     /// first place along the bottom no other panel holds.

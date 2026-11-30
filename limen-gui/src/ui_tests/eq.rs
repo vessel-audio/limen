@@ -282,7 +282,7 @@ fn an_eqs_card_button_edits_it_in_a_panel_moved_by_its_header_that_keeps_clicks_
 }
 
 #[gpui_kit::test]
-fn eqs_in_panels_at_once_open_along_the_bottom_and_the_one_pressed_comes_in_front(
+fn eqs_in_panels_at_once_open_along_the_bottom_and_only_the_selected_ones_card_and_panel_are_lit(
     cx: &mut TestAppContext,
 ) {
     let mut ui = Ui::connected(cx, Daemon::default());
@@ -291,17 +291,19 @@ fn eqs_in_panels_at_once_open_along_the_bottom_and_the_one_pressed_comes_in_fron
         rack(vec![eq(2, starting_bands()), eq(3, starting_bands())]),
         vec![],
     );
-    // For each equalizer: whether its panel is the one in front, and
-    // whether its card's button is pressed.
+    // For each equalizer: whether its panel is lit, whether its card is
+    // selected, and whether its card's button is pressed.
     let shown = |ui: &mut Ui| {
         [2, 3].map(|id| {
             (
                 ui.try_find(&format!("eq-{id}-panel"))
                     .and_then(|panel| panel.selected()),
+                ui.find(&format!("step-{id}")).checked(),
                 ui.find(&format!("edit-here-{id}")).checked(),
             )
         })
     };
+    // A card's button opens its panel and selects it.
     ui.click("edit-here-2");
     presets_read(&mut ui, vec![]);
     ui.click("edit-here-3");
@@ -310,30 +312,46 @@ fn eqs_in_panels_at_once_open_along_the_bottom_and_the_one_pressed_comes_in_fron
     // opens a step to the left of the first, no higher.
     let apart = ui.find("eq-2-panel").bounds().origin - ui.find("eq-3-panel").bounds().origin;
     let opened = shown(&mut ui);
-    // Its card's button brings one behind in front.
-    ui.click("edit-here-2");
-    presets_read(&mut ui, vec![]);
-    let raised = shown(&mut ui);
-    // So does a press anywhere on it: here its grip, which the other leaves
-    // in sight.
+    // Selecting a card brings its panel in front, lit: here by its name,
+    // above the panels.
+    ui.click("name-2");
+    let picked = shown(&mut ui);
+    // In front: the middle of the other is under it, and a press there
+    // reaches it.
+    ui.click("eq-3-panel");
+    let on_top = shown(&mut ui);
+    // So does pressing a panel anywhere: here its grip, which the other
+    // leaves in sight.
     ui.click("eq-3-panel-grip");
     let pressed = shown(&mut ui);
     // Where they overlap, a press reaches only the one in front: the middle
     // of the one behind is under it.
     ui.click("eq-2-panel");
     let covered = shown(&mut ui);
-    ui.click("eq-3-panel-close");
+    // And its card's button, its panel open already.
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let raised = shown(&mut ui);
+    // Its panel closed, its card stays selected, and no panel is lit.
+    ui.click("eq-2-panel-close");
     let closed = shown(&mut ui);
-    let (front, behind) = ((Some(true), Some(true)), (Some(false), Some(true)));
+    let (lit, open) = (
+        (Some(true), Some(true), Some(true)),
+        (Some(false), Some(false), Some(true)),
+    );
     assert_eq!(
-        (apart, opened, raised, pressed, covered, closed),
+        (
+            apart, opened, picked, on_top, pressed, covered, raised, closed
+        ),
         (
             point(px(36.), px(0.)),
-            [behind, front],
-            [front, behind],
-            [behind, front],
-            [behind, front],
-            [front, (None, Some(false))]
+            [open, lit],
+            [lit, open],
+            [lit, open],
+            [open, lit],
+            [open, lit],
+            [lit, open],
+            [(None, Some(true), Some(false)), open]
         )
     );
 }
