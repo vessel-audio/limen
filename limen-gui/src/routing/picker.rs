@@ -184,7 +184,7 @@ fn picker(view: &AppView, place: Place, cx: &mut Context<AppView>) -> Command {
                     .accessibility_label(label.clone())
                     .child(div().flex_1().min_w_0().truncate().child(label))
             };
-            let (gain, manage) = (footing.clone(), footing.clone());
+            let (gain, eq, manage) = (footing.clone(), footing.clone(), footing.clone());
             div()
                 .v_flex()
                 .p_1()
@@ -202,6 +202,17 @@ fn picker(view: &AppView, place: Place, cx: &mut Context<AppView>) -> Command {
                             cx.notify();
                         });
                     }),
+                )
+                .child(
+                    row("add-eq-item", rust_i18n::t!("routing.add_eq").to_string()).on_click(
+                        move |_, _, cx| {
+                            _ = eq.update(cx, |this, cx| {
+                                let request = this.routing.insert_eq(place);
+                                this.send_audio(request);
+                                cx.notify();
+                            });
+                        },
+                    ),
                 )
                 .child(
                     row(

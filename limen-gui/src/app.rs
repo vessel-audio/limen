@@ -93,6 +93,10 @@ pub struct AppView {
     pub routing_picker: Entity<CommandState>,
     /// The sliders of the routing's gains and branch volumes.
     pub routing_levels: crate::routing::Levels,
+    /// Where the equalizers are edited: their windows, and the panel.
+    pub routing_editors: crate::routing::Editors,
+    /// The routing page's text fields: a step's name, and a preset's.
+    pub routing_inputs: crate::routing::Inputs,
     /// The test recording being played, if any.
     pub playing: Option<crate::routing::Playing>,
     pub usage: crate::pages::UsageState,
@@ -149,6 +153,7 @@ impl AppView {
         let (models, model_subscriptions) = ModelForms::new(window, cx);
         let (network, network_subscriptions) = NetworkForm::new(window, cx);
         let (plugins, plugins_subscriptions) = PluginsForm::new(window, cx);
+        let (routing_inputs, routing_subscriptions) = crate::routing::Inputs::new(window, cx);
         let routing_picker = cx.new(|cx| CommandState::new(window, cx));
         let font_select = cx.new(|cx| {
             SelectState::new(
@@ -213,6 +218,7 @@ impl AppView {
                 .chain(model_subscriptions)
                 .chain(network_subscriptions)
                 .chain(plugins_subscriptions)
+                .chain(routing_subscriptions)
                 .collect(),
             sidebar_mode: crate::sidebar::SidebarMode::Expanded,
             sidebar_width: crate::sidebar::DEFAULT_WIDTH,
@@ -245,6 +251,8 @@ impl AppView {
             routing: crate::routing::RoutingState::default(),
             routing_picker,
             routing_levels: crate::routing::Levels::default(),
+            routing_editors: crate::routing::Editors::default(),
+            routing_inputs,
             playing: None,
             usage: crate::pages::UsageState::default(),
             transcript: crate::pages::TranscriptState::default(),
@@ -372,6 +380,10 @@ impl AppView {
                 // A folder added is scanned as soon as it is saved.
                 let next = self.plugins.library.replied(id, result);
                 self.send_audio(next);
+                Vec::new()
+            }
+            BridgeEvent::AudioPresets { id, result } => {
+                crate::routing::presets_answered(self, id, result);
                 Vec::new()
             }
             BridgeEvent::AudioEditor { result } => {
@@ -650,6 +662,7 @@ impl Render for AppView {
                             .child(self.footer(cx)),
                     ),
             )
+            .children(crate::routing::floating(self, window, cx))
             .children(self.shutdown_overlay(cx))
             .children(self.toast_overlay(cx))
             .children(self.connection_overlay(cx))

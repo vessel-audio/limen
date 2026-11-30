@@ -24,7 +24,7 @@ use super::drop::target;
 use super::flow::{LINE, wire};
 use super::level::fader;
 use super::picker::add_button;
-use super::state::Level;
+use super::setting::Level;
 use crate::a11y;
 use crate::app::AppView;
 

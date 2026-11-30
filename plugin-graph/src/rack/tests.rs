@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use parametric_eq::{Band, Shape, response_db, starting_bands};
+
 use super::{Branch, ChainRef, EditError, Place, Rack, RackError, Step, StepId};
 use crate::delay::DelayLine;
 use crate::{
@@ -128,6 +130,7 @@ fn run(rack: &Rack, processors: Vec<(StepId, Box<dyn Processor>)>) -> (Vec<f32>,
             input_channels: 1,
             output_channels: 1,
             block: BLOCK,
+            sample_rate: 48_000,
         },
         processors.into_iter().collect(),
     )
@@ -257,6 +260,15 @@ fn a_rack_with_repeated_reserved_or_lone_steps_is_refused() {
                 db: f32::NAN
             }])
             .validate(),
+            rack(vec![Step::Eq {
+                id: 3,
+                name: None,
+                bands: vec![Band {
+                    q: 0.,
+                    ..starting_bands()[0]
+                }],
+            }])
+            .validate(),
             rack(vec![group(5, vec![vec![plugin(2)], vec![]])]).validate(),
         ],
         [
@@ -264,6 +276,7 @@ fn a_rack_with_repeated_reserved_or_lone_steps_is_refused() {
             Err(RackError::ReservedId(1)),
             Err(RackError::LoneBranch(5)),
             Err(RackError::NotFinite(2)),
+            Err(RackError::InvalidBand(3)),
             Ok(()),
         ]
     );
@@ -464,7 +477,17 @@ fn a_nested_rack_keeps_its_shape_through_toml() {
             vec![
                 vec![
                     plugin(3),
-                    group(8, vec![vec![Step::Gain { id: 4, db: -3. }], vec![]]),
+                    group(
+                        8,
+                        vec![
+                            vec![Step::Gain { id: 4, db: -3. }],
+                            vec![Step::Eq {
+                                id: 5,
+                                name: Some("Voice".to_string()),
+                                bands: starting_bands(),
+                            }],
+                        ],
+                    ),
                 ],
                 vec![],
             ],
@@ -472,4 +495,59 @@ fn a_nested_rack_keeps_its_shape_through_toml() {
     ]);
     let text = toml::to_string_pretty(&nested).unwrap();
     assert_eq!(toml::from_str::<Rack>(&text).unwrap(), nested, "{text}");
+}
+
+#[test]
+fn an_equalizer_in_the_rack_changes_a_tone_as_its_response_says_at_the_graphs_rate() {
+    // Narrow, and heard on its slope, where a filter designed for another
+    // rate, and so at another frequency, would be several decibels off.
+    let bands = vec![Band {
+        shape: Shape::Bell,
+        frequency: 1_000.,
+        gain_db: 12.,
+        q: 4.,
+        enabled: true,
+    }];
+    let heard = 1_100.;
+    let sample_rate = 44_100;
+    let block = 441;
+    let spec = rack(vec![Step::Eq {
+        id: 2,
+        name: None,
+        bands: bands.clone(),
+    }])
+    .to_graph(&|_| unreachable!());
+    let mut graph = CompiledGraph::compile(
+        &spec,
+        GraphConfig {
+            input_channels: 1,
+            output_channels: 1,
+            block,
+            sample_rate,
+        },
+        HashMap::new(),
+    )
+    .unwrap();
+    let rate = sample_rate as f32;
+    let tone = (0..sample_rate as usize)
+        .map(|frame| (2. * std::f32::consts::PI * heard * frame as f32 / rate).sin() * 0.25)
+        .collect::<Vec<_>>();
+    let out = tone
+        .chunks(block)
+        .flat_map(|chunk| {
+            let mut output = vec![0.; block];
+            graph.process(chunk, &mut output).unwrap();
+            output
+        })
+        .collect::<Vec<_>>();
+    let rms = |samples: &[f32]| {
+        (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+    };
+    let half = tone.len() / 2;
+    let measured = 20. * (rms(&out[half..]) / rms(&tone[half..])).log10();
+    let expected = response_db(&bands, heard, rate);
+    assert!(
+        (measured - expected).abs() < 0.05,
+        "measured {measured} dB, response says {expected} dB"
+    );
 }

@@ -5,6 +5,7 @@
 //! and move steps between series and parallel; [`Rack::to_graph`] turns it
 //! into the graph that runs.
 
+use parametric_eq::Band;
 use serde::{Deserialize, Serialize};
 
 use crate::spec::{NodeId, PluginRef};
@@ -39,6 +40,14 @@ pub enum Step {
     Plugin { id: StepId, plugin: PluginRef },
     /// A mono level change.
     Gain { id: StepId, db: f32 },
+    /// A mono equalizer, its bands in series, and the name it was given,
+    /// if any.
+    Eq {
+        id: StepId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        bands: Vec<Band>,
+    },
     /// Branches that each process the signal coming in, averaged back into
     /// one at their end.
     Parallel { id: StepId, branches: Vec<Branch> },
@@ -89,12 +98,17 @@ pub enum RackError {
     LoneBranch(StepId),
     #[error("step {0} has a level that is not a number")]
     NotFinite(StepId),
+    #[error("equalizer {0} has a band whose frequency or Q is not a positive number")]
+    InvalidBand(StepId),
 }
 
 impl Step {
     pub fn id(&self) -> StepId {
         match self {
-            Self::Plugin { id, .. } | Self::Gain { id, .. } | Self::Parallel { id, .. } => *id,
+            Self::Plugin { id, .. }
+            | Self::Gain { id, .. }
+            | Self::Eq { id, .. }
+            | Self::Parallel { id, .. } => *id,
         }
     }
 
@@ -102,7 +116,7 @@ impl Step {
     fn branches(&self) -> &[Branch] {
         match self {
             Self::Parallel { branches, .. } => branches,
-            Self::Plugin { .. } | Self::Gain { .. } => &[],
+            Self::Plugin { .. } | Self::Gain { .. } | Self::Eq { .. } => &[],
         }
     }
 
@@ -169,7 +183,7 @@ impl Rack {
             .into_iter()
             .filter_map(|step| match step {
                 Step::Plugin { id, plugin } => Some((*id, plugin)),
-                Step::Gain { .. } | Step::Parallel { .. } => None,
+                Step::Gain { .. } | Step::Eq { .. } | Step::Parallel { .. } => None,
             })
             .collect()
     }
@@ -207,7 +221,8 @@ impl Rack {
     }
 
     /// Check what a rack must hold to: ids unique and not the input's or the
-    /// output's, at least two branches to a group, and finite levels.
+    /// output's, at least two branches to a group, finite levels, and bands
+    /// a filter can be built from.
     pub fn validate(&self) -> Result<(), RackError> {
         let mut seen = std::collections::HashSet::new();
         for step in self.all_steps() {
@@ -223,10 +238,15 @@ impl Rack {
                 Step::Parallel { branches, .. } => {
                     branches.iter().all(|branch| branch.volume_db.is_finite())
                 }
-                Step::Plugin { .. } => true,
+                Step::Plugin { .. } | Step::Eq { .. } => true,
             };
             if !finite {
                 return Err(RackError::NotFinite(id));
+            }
+            if let Step::Eq { bands, .. } = step
+                && !bands.iter().all(Band::is_valid)
+            {
+                return Err(RackError::InvalidBand(id));
             }
             if let Step::Parallel { branches, .. } = step
                 && branches.len() < 2

@@ -2,6 +2,7 @@
 //! what is saved. It names plugins by where they live; loading them is the
 //! caller's business.
 
+use parametric_eq::Band;
 use serde::{Deserialize, Serialize};
 
 use crate::error::GraphError;
@@ -67,6 +68,8 @@ pub enum NodeKind {
     Output,
     /// A mono level change.
     Gain { db: f32 },
+    /// A mono equalizer, its bands in series.
+    Eq { bands: Vec<Band> },
     /// A hosted plugin.
     Plugin(PluginRef),
 }
@@ -134,7 +137,7 @@ impl GraphSpec {
     pub fn is_passthrough(&self) -> bool {
         let only_endpoints = self.nodes.iter().all(|node| match node.kind {
             NodeKind::Input | NodeKind::Output => true,
-            NodeKind::Gain { .. } | NodeKind::Plugin(_) => false,
+            NodeKind::Gain { .. } | NodeKind::Eq { .. } | NodeKind::Plugin(_) => false,
         });
         let of = |wanted: fn(&NodeKind) -> bool| {
             self.nodes

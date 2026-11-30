@@ -21,6 +21,7 @@ pub(crate) use coreaudio::{Capture, FloatCapture};
 pub(crate) use pipewire::{Capture, FloatCapture};
 
 pub(crate) use chain::Chain;
+pub use chain::GRAPH_RATE;
 pub use playback::Playback;
 pub(crate) use plugins::PluginChains;
 

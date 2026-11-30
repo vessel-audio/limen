@@ -1,7 +1,8 @@
 //! A step's wrench: the kit's dropdown menu of what can be done with the step.
-//! A plugin's editor and its switches, checked while on; the moves that would
-//! go somewhere, leaving out the rest as a contextual menu leaves out what
-//! does not apply; and removing it.
+//! A plugin's or an equalizer's editor and its renaming, and a plugin's
+//! switches, checked while on; the moves that would go somewhere, leaving out
+//! the rest as a contextual menu leaves out what does not apply; and removing
+//! it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
@@ -13,12 +14,12 @@ use plugin_graph::{Sidechain, Step};
 use super::state::Move;
 use crate::a11y;
 use crate::app::AppView;
-use crate::bridge::AudioRequest;
 
 /// What an entry of a step's menu does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Act {
     Edit,
+    Rename,
     Enabled,
     Sidechain,
     Move(Move),
@@ -57,6 +58,12 @@ pub(super) fn step_menu(
                 Act::Edit,
             ),
             entry(
+                "rename",
+                rust_i18n::t!("routing.rename").to_string(),
+                false,
+                Act::Rename,
+            ),
+            entry(
                 "enabled",
                 rust_i18n::t!("routing.enabled").to_string(),
                 plugin.enabled,
@@ -67,6 +74,21 @@ pub(super) fn step_menu(
                 rust_i18n::t!("routing.sidechain").to_string(),
                 plugin.sidechain == Sidechain::On,
                 Act::Sidechain,
+            ),
+        ],
+        // Opened in a window of its own, as a plugin's editor is.
+        Step::Eq { .. } => vec![
+            entry(
+                "edit",
+                rust_i18n::t!("routing.edit").to_string(),
+                false,
+                Act::Edit,
+            ),
+            entry(
+                "rename",
+                rust_i18n::t!("routing.rename").to_string(),
+                false,
+                Act::Rename,
             ),
         ],
         Step::Gain { .. } | Step::Parallel { .. } => Vec::new(),
@@ -129,10 +151,14 @@ pub(super) fn step_menu(
                                     .child(label.clone())
                             })
                             .checked(entry.checked)
-                            .on_click(move |_, _, cx| {
+                            .on_click(move |_, window, cx| {
                                 _ = acting.update(cx, |this, cx| {
                                     let request = match act {
-                                        Act::Edit => Some(AudioRequest::OpenEditor { node: id }),
+                                        Act::Edit => this.open_editor(id, cx),
+                                        Act::Rename => {
+                                            super::naming::start(this, id, window, cx);
+                                            None
+                                        }
                                         Act::Enabled => this.routing.toggle_enabled(id),
                                         Act::Sidechain => this.routing.toggle_sidechain(id),
                                         Act::Move(how) => this.routing.move_step(id, how),

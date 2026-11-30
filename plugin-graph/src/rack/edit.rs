@@ -35,7 +35,7 @@ fn find_mut(steps: &mut [Step], id: StepId) -> Option<&mut Step> {
             Step::Parallel { branches, .. } => branches
                 .iter_mut()
                 .find_map(|branch| find_mut(&mut branch.steps, id)),
-            Step::Plugin { .. } | Step::Gain { .. } => None,
+            Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => None,
         },
     })
 }
@@ -67,7 +67,7 @@ fn dissolve(steps: &mut Vec<Step>) {
                     false => None,
                 }
             }
-            Step::Plugin { .. } | Step::Gain { .. } => None,
+            Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => None,
         };
         match lone {
             Some(inner) => {
@@ -93,7 +93,7 @@ impl Rack {
                 Step::Parallel { branches, .. } => {
                     branches.get_mut(branch).map(|branch| &mut branch.steps)
                 }
-                Step::Plugin { .. } | Step::Gain { .. } => None,
+                Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => None,
             },
         }
     }
@@ -101,7 +101,9 @@ impl Rack {
     fn branches_mut(&mut self, group: StepId) -> Result<&mut Vec<Branch>, EditError> {
         match self.step_mut(group) {
             Some(Step::Parallel { branches, .. }) => Ok(branches),
-            Some(Step::Plugin { .. } | Step::Gain { .. }) | None => Err(EditError::NoStep(group)),
+            Some(Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. }) | None => {
+                Err(EditError::NoStep(group))
+            }
         }
     }
 
@@ -338,7 +340,9 @@ impl Rack {
             .get(location.index.checked_sub(1)?)?;
         Some(match previous {
             Step::Parallel { id, .. } => Place::NewBranch(*id),
-            Step::Plugin { .. } | Step::Gain { .. } => Place::ParallelWith(previous.id()),
+            Step::Plugin { .. } | Step::Gain { .. } | Step::Eq { .. } => {
+                Place::ParallelWith(previous.id())
+            }
         })
     }
 

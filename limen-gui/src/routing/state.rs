@@ -2,17 +2,13 @@
 //! the daemon after each edit. Nothing here touches the window, so the rules
 //! of arranging steps are tested without one.
 
-use std::ops::RangeInclusive;
+use std::collections::HashMap;
 
 use limen_core::{AudioGraphView, NodeStatus, PluginEntry, TestFiles};
 use plugin_graph::{Place, PluginRef, Rack, Sidechain, Step, StepId};
 
+use super::setting::Level;
 use crate::bridge::AudioRequest;
-
-/// The range a gain step can be set to, in decibels.
-const GAIN_RANGE: RangeInclusive<f32> = -24.0..=24.0;
-/// The range a branch's volume can be set to, in decibels.
-const VOLUME_RANGE: RangeInclusive<f32> = -48.0..=12.0;
 
 /// What the page tells the user about the last thing they did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,26 +44,6 @@ pub enum Move {
     BlendWithDry,
 }
 
-/// A level set in decibels on a slider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Level {
-    /// A gain step's.
-    Gain(StepId),
-    /// The volume of a group's branch: the group's id, and the branch's
-    /// place in it.
-    Branch(StepId, usize),
-}
-
-impl Level {
-    /// The decibels it can be set to.
-    pub fn range(self) -> RangeInclusive<f32> {
-        match self {
-            Level::Gain(_) => GAIN_RANGE,
-            Level::Branch(..) => VOLUME_RANGE,
-        }
-    }
-}
-
 pub struct RoutingState {
     /// The rack shown and edited, ahead of the daemon's while a save is in
     /// flight.
@@ -88,6 +64,14 @@ pub struct RoutingState {
     pub turning: Option<Level>,
     /// The group whose header is under the pointer, which lifts its box.
     pub lifted: Option<StepId>,
+    /// The step whose name is being typed, on its card.
+    pub renaming: Option<StepId>,
+    /// The band picked in each equalizer's window, by the equalizer's id.
+    pub picked: HashMap<StepId, usize>,
+    /// The band whose point on an equalizer's curve is held: its frequency
+    /// and gain run ahead of the rack until it is let go, as a held slider's
+    /// level does.
+    pub pulling: Option<(StepId, usize)>,
     pub test: TestState,
     next_request: u64,
     /// The request about the rack that the daemon has not answered. Only one
@@ -117,6 +101,9 @@ impl Default for RoutingState {
             menu: None,
             turning: None,
             lifted: None,
+            renaming: None,
+            picked: HashMap::new(),
+            pulling: None,
             test: TestState::Idle,
             next_request: 0,
             in_flight: None,
@@ -163,8 +150,10 @@ impl RoutingState {
                 self.hovered = None;
                 self.adding = None;
                 self.menu = None;
-                // A slider whose release never came, as off the window.
+                // A slider or a point whose release never came, as off the
+                // window.
                 self.turning = None;
+                self.pulling = None;
                 self.lifted = None;
                 None
             }
@@ -266,7 +255,7 @@ impl RoutingState {
     }
 
     /// Change the rack with `edit`, and save it when the edit was made.
-    fn edit<T>(
+    pub(super) fn edit<T>(
         &mut self,
         edit: impl FnOnce(&mut Rack) -> Result<T, plugin_graph::EditError>,
     ) -> Option<AudioRequest> {
@@ -285,19 +274,22 @@ impl RoutingState {
     }
 
     /// An id for a new step, never one used before.
-    fn fresh_step(&mut self) -> Option<StepId> {
+    pub(super) fn fresh_step(&mut self) -> Option<StepId> {
         let id = (self.rack.as_ref()?.max_id() + 1).max(self.next_step);
         self.next_step = id + 1;
         Some(id)
     }
 
+    /// A plugin from the list, by its name, numbered when a step goes by
+    /// that name already.
     fn new_plugin(&mut self, entry: &PluginEntry) -> Option<Step> {
+        let name = self.unused_name(&entry.name);
         Some(Step::Plugin {
             id: self.fresh_step()?,
             plugin: PluginRef {
                 path: entry.path.clone(),
                 class_id: entry.class_id.clone(),
-                name: entry.name.clone(),
+                name,
                 enabled: true,
                 sidechain: Sidechain::Off,
             },
@@ -305,7 +297,7 @@ impl RoutingState {
     }
 
     /// Put a new step at `place`, select it, and close the menu it came from.
-    fn put(&mut self, step: Step, place: Place) -> Option<AudioRequest> {
+    pub(super) fn put(&mut self, step: Step, place: Place) -> Option<AudioRequest> {
         self.selection = Some(step.id());
         self.adding = None;
         self.edit(|rack| rack.insert(step, place))
@@ -396,50 +388,6 @@ impl RoutingState {
         })
     }
 
-    /// Every level in the rack, each gain's and each branch's, with what it
-    /// is set to.
-    pub fn levels(&self) -> Vec<(Level, f32)> {
-        self.rack
-            .iter()
-            .flat_map(Rack::all_steps)
-            .flat_map(|step| match step {
-                Step::Gain { id, db } => vec![(Level::Gain(*id), *db)],
-                Step::Parallel { id, branches } => branches
-                    .iter()
-                    .enumerate()
-                    .map(|(index, branch)| (Level::Branch(*id, index), branch.volume_db))
-                    .collect(),
-                Step::Plugin { .. } => Vec::new(),
-            })
-            .collect()
-    }
-
-    /// Set `level` to `decibels`, kept in its range; nothing is saved when
-    /// it is there already.
-    pub fn set_level(&mut self, level: Level, decibels: f32) -> Option<AudioRequest> {
-        let range = level.range();
-        let db = decibels.clamp(*range.start(), *range.end());
-        let (_, now) = self
-            .levels()
-            .into_iter()
-            .find(|(found, _)| *found == level)?;
-        match now == db {
-            true => None,
-            false => self.edit(|rack| match level {
-                Level::Gain(id) => match rack.step_mut(id) {
-                    Some(Step::Gain { db: gain, .. }) => {
-                        *gain = db;
-                        Ok(())
-                    }
-                    Some(Step::Plugin { .. } | Step::Parallel { .. }) | None => {
-                        Err(plugin_graph::EditError::NoStep(id))
-                    }
-                },
-                Level::Branch(group, branch) => rack.set_volume(group, branch, db),
-            }),
-        }
-    }
-
     /// Take a branch out of its group, with its steps.
     pub fn remove_branch(&mut self, group: StepId, branch: usize) -> Option<AudioRequest> {
         self.selection = None;
@@ -464,7 +412,8 @@ mod tests {
     use limen_core::{AudioGraphView, PluginEntry};
     use plugin_graph::{Branch, ChainRef, Place, PluginRef, Rack, Sidechain, Step};
 
-    use super::{Dragged, Level, Move, Notice, RoutingState};
+    use super::super::setting::Level;
+    use super::{Dragged, Move, Notice, RoutingState};
     use crate::bridge::AudioRequest;
 
     fn view_of(rack: Rack) -> AudioGraphView {

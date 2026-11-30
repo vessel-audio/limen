@@ -7,6 +7,7 @@ members = [
   "limen-rig",
   "limen",
   "limen-vst-worker",
+  "parametric-eq",
   "plugin-graph",
 ]
 exclude = ["vendor"]
@@ -16,6 +17,7 @@ default-members = [
   "limen-rig",
   "limen",
   "limen-vst-worker",
+  "parametric-eq",
   "plugin-graph",
 ]
 
@@ -64,6 +66,7 @@ limen-core = { path = "limen-core" }
 limen-genai = { path = "limen-genai" }
 limen-gui = { path = "limen-gui" }
 limen-rig = { path = "limen-rig" }
+parametric-eq = { path = "parametric-eq" }
 plugin-graph = { path = "plugin-graph" }
 # Out-of-process VST3 hosting (plugin-graph, feature `vst3`). The worker
 # binary it launches is a separate crate, `vst-audio-worker`.

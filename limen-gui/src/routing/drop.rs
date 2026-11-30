@@ -7,7 +7,7 @@ use gpui_kit::component::{ActiveTheme, StyledExt};
 use gpui_kit::*;
 use plugin_graph::{ChainRef, Place, Rack, Step};
 
-use super::level::decibels;
+use super::setting::decibels;
 use super::state::Dragged;
 use crate::app::AppView;
 
@@ -68,6 +68,10 @@ pub(super) fn name(step: &Step) -> String {
     match step {
         Step::Plugin { plugin, .. } => plugin.name.clone(),
         Step::Gain { db, .. } => format!("{} {}", rust_i18n::t!("routing.gain"), decibels(*db)),
+        // The name it was given, if any.
+        Step::Eq { name, .. } => name
+            .clone()
+            .unwrap_or_else(|| rust_i18n::t!("routing.eq").to_string()),
         Step::Parallel { .. } => rust_i18n::t!("routing.group").to_string(),
     }
 }

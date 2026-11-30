@@ -77,3 +77,30 @@ impl Processor for Gain {
         Ok(())
     }
 }
+
+/// A mono equalizer.
+pub(crate) struct Equalizer(pub parametric_eq::Equalizer);
+
+impl Processor for Equalizer {
+    fn layout(&self) -> PortLayout {
+        PortLayout {
+            main_inputs: 1,
+            sidechain_inputs: 0,
+            outputs: 1,
+        }
+    }
+
+    fn latency(&self) -> usize {
+        0
+    }
+
+    fn process(
+        &mut self,
+        frames: usize,
+        input: &[f32],
+        output: &mut [f32],
+    ) -> Result<(), ProcessError> {
+        self.0.process(&input[..frames], &mut output[..frames]);
+        Ok(())
+    }
+}

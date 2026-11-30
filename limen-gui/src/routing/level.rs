@@ -1,19 +1,20 @@
-//! The levels on the diagram, a gain's and each branch's volume, as the
-//! kit's slider with the decibels beside it. A slider runs ahead of the
-//! rack while it is held and is saved once, where it is let go; one moved by
-//! assistive technology is saved as it moves. Otherwise it shows what the
-//! rack holds, so a refused save puts it back. A double click puts a level
-//! back at 0 dB.
+//! The levels on the diagram, a gain's, each branch's volume, and each
+//! equalizer band's frequency, gain, and Q, as the kit's slider with the
+//! value beside it. A slider runs ahead of the rack while it is held (or the
+//! point on an equalizer's curve that sets it is) and is saved once, where it
+//! is let go; one moved by assistive technology is saved as it moves.
+//! Otherwise it shows what the rack holds, so a refused save puts it back. A
+//! double click puts a level back where it starts.
 
 use std::collections::HashMap;
 
 use gpui_kit::base::TestSupportExt;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::{Slider, SliderScale, SliderState};
 use gpui_kit::component::{ActiveTheme, StyledExt};
 use gpui_kit::*;
 
 use super::diagram::CAPTION;
-use super::state::Level;
+use super::setting::{Level, Param};
 use crate::app::AppView;
 
 /// A level's slider, and what follows it.
@@ -26,10 +27,25 @@ struct Fader {
 #[derive(Default)]
 pub struct Levels(HashMap<Level, Fader>);
 
-/// Decibels as the diagram shows them. A slider rounding up to zero stops at
-/// -0, which is shown as +0.
-pub(super) fn decibels(db: f32) -> String {
-    format!("{:+.0} dB", db + 0.)
+impl Levels {
+    /// What the slider of `level` is at, ahead of the rack while it is held.
+    pub(super) fn value(&self, level: Level, cx: &App) -> Option<f32> {
+        let Levels(faders) = self;
+        faders
+            .get(&level)
+            .map(|fader| fader.slider.read(cx).value().end())
+    }
+
+    /// Move the slider of `level` to `value`, as the point on an equalizer's
+    /// curve does while it is held; nothing is saved.
+    pub(super) fn show(&self, level: Level, value: f32, window: &mut Window, cx: &mut App) {
+        let Levels(faders) = self;
+        if let Some(fader) = faders.get(&level) {
+            fader
+                .slider
+                .update(cx, |slider, cx| slider.set_value(value, window, cx));
+        }
+    }
 }
 
 /// Called as the page is drawn: a slider for each level in the rack, at what
@@ -47,7 +63,7 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
         match faders.get(&level) {
             Some(fader) => {
                 let shown = fader.slider.read(cx).value().end();
-                if view.routing.turning != Some(level) && shown != db {
+                if !view.routing.holds(level) && shown != db {
                     fader
                         .slider
                         .update(cx, |slider, cx| slider.set_value(db, window, cx));
@@ -55,18 +71,27 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
             }
             None => {
                 let range = level.range();
+                // How finely it moves, and along which scale: frequencies and
+                // Qs by ratio, as they are heard, and the rest evenly.
+                let (step, scale) = match level {
+                    Level::Gain(_) | Level::Branch(..) => (1., SliderScale::Linear),
+                    Level::Band(_, _, Param::Gain) => (0.5, SliderScale::Linear),
+                    Level::Band(_, _, Param::Frequency) => (1., SliderScale::Logarithmic),
+                    Level::Band(_, _, Param::Q) => (0.01, SliderScale::Logarithmic),
+                };
                 let slider = cx.new(|_| {
                     SliderState::new()
                         .min(*range.start())
                         .max(*range.end())
-                        .step(1.)
+                        .scale(scale)
+                        .step(step)
                         .default_value(db)
                 });
-                // Held, a move only redraws the decibels; otherwise it came
+                // Held, a move only redraws the value; otherwise it came
                 // from the rack, which saves nothing, or from assistive
                 // technology, which is saved.
                 let observing = cx.observe(&slider, move |this, slider, cx| {
-                    if this.routing.turning != Some(level) {
+                    if !this.routing.holds(level) {
                         let request = this.routing.set_level(level, slider.read(cx).value().end());
                         this.send_audio(request);
                     }
@@ -85,8 +110,9 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
 }
 
 /// The slider of `level`, called `label` to assistive technology, with the
-/// decibels it is at beside it; a double click on either puts it back at
-/// 0 dB, where a new gain and a new branch start.
+/// value it is at beside it; a double click on either puts it back where it
+/// starts: 0 dB for a new gain, branch, or band, and a band's frequency and Q
+/// as a new equalizer has them.
 pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<AppView>) -> Div {
     let Levels(faders) = &view.routing_levels;
     let Some(Fader { slider, .. }) = faders.get(&level) else {
@@ -95,8 +121,17 @@ pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<Ap
     let key = match level {
         Level::Gain(id) => format!("gain-{id}"),
         Level::Branch(group, branch) => format!("volume-{group}-{branch}"),
+        Level::Band(id, band, Param::Frequency) => format!("band-{id}-{band}-frequency"),
+        Level::Band(id, band, Param::Gain) => format!("band-{id}-{band}-gain"),
+        Level::Band(id, band, Param::Q) => format!("band-{id}-{band}-q"),
     };
-    let shown = decibels(slider.read(cx).value().end());
+    // As wide as its widest, so the slider keeps its length while it is
+    // dragged: "-48 dB", or a band's "12.5 kHz".
+    let width = match level {
+        Level::Gain(_) | Level::Branch(..) => 48.,
+        Level::Band(..) => 64.,
+    };
+    let shown = level.shown(slider.read(cx).value().end());
     // Let go anywhere: the level is saved where the slider stopped.
     let release = {
         let slider = slider.clone();
@@ -123,7 +158,7 @@ pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<Ap
             if event.button == MouseButton::Left && event.click_count == 2 {
                 cx.stop_propagation();
                 this.routing.turning = None;
-                let request = this.routing.set_level(level, 0.);
+                let request = this.routing.set_level(level, level.rest());
                 this.send_audio(request);
                 cx.notify();
             }
@@ -155,9 +190,7 @@ pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<Ap
             div()
                 .id(level_id.clone())
                 .flex_shrink_0()
-                // As wide as its widest, "-48 dB", so the slider keeps its
-                // length while it is dragged.
-                .w(px(48.))
+                .w(px(width))
                 .flex()
                 .justify_end()
                 .text_size(rems(CAPTION))

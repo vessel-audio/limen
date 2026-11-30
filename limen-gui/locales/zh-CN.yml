@@ -315,4 +315,28 @@ routing.add_branch: 为这个并联组添加分支
 routing.add_dry: 添加到这条干声分支
 routing.more: 选项
 routing.drag_to_move: 拖动以移动
+routing.add_eq: 添加均衡器
+routing.edit_here: 在此编辑
+routing.own_window: 在独立窗口中打开
+routing.rename: 重命名
+routing.preset_new: 新建
+routing.preset_new_hint: 从空白预设重新开始
+routing.preset_load: 载入
+routing.preset_save: 保存
+routing.preset_save_hint: 将这些频段保存为预设
+routing.preset_name: 预设名称
+routing.preset_replace: 替换
+routing.eq: 均衡器
+routing.band: "频段 %{number}"
+routing.shape: "形状：%{shape}"
+routing.band_on: 启用频段
+routing.frequency: 频率
+routing.band_gain: 增益
+routing.q: Q 值
+routing.low_cut: 低切
+routing.low_shelf: 低架
+routing.bell: 钟形
+routing.notch: 陷波
+routing.high_shelf: 高架
+routing.high_cut: 高切
 routing.remove_step: "移除 %{name}"
