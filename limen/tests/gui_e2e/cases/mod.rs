@@ -48,6 +48,7 @@ pub const ALL: &[Case] = cases![
 pub const PREVIEWS: &[Case] = cases![
     previews::the_routing_page_in_light,
     previews::the_routing_page_in_dark,
+    previews::the_mark_while_recording,
 ];
 
 /// How many times the daemon was sent `request`.

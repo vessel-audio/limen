@@ -414,8 +414,8 @@ async fn run(
                     Some(Ok(Push::Snapshot(snapshot))) => {
                         let _ = events.send(BridgeEvent::Msg(Msg::Snapshot(snapshot))).await;
                     }
-                    Some(Ok(Push::Level { rms, dbfs })) => {
-                        let _ = events.send(BridgeEvent::Msg(Msg::Level(limen_core::Level { rms, dbfs }))).await;
+                    Some(Ok(Push::Level { rms, dbfs, bands })) => {
+                        let _ = events.send(BridgeEvent::Msg(Msg::Level(limen_core::Level { rms, dbfs, bands }))).await;
                     }
                     Some(Ok(Push::Hello { .. })) => {}
                     Some(Ok(Push::Error { message })) => {

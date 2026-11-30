@@ -1,7 +1,10 @@
-//! Previews: pages set out and screenshotted, light and dark, for a look at
-//! them rather than a check on what they do. They wait only for what they
+//! Previews: the routing page, light and dark, and the title bar's mark while
+//! a take is recorded, screenshotted for a look at them rather than a check
+//! on what they do. They wait only for what they
 //! show to settle, and keep their screenshots with the case's artifacts.
 //! `cargo gui-preview` runs them; `cargo gui-e2e`, and so CI, leaves them out.
+
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use parametric_eq::starting_bands;
@@ -20,6 +23,21 @@ pub fn the_routing_page_in_light() -> Result<()> {
 /// The Audio routing page in the desktop's dark scheme.
 pub fn the_routing_page_in_dark() -> Result<()> {
     routing(SystemScheme::PreferDark)
+}
+
+/// The title bar's mark while a take is recorded, its bars at the bands the
+/// fake daemon measures, and once the take ends, back in the mark's shape.
+pub fn the_mark_while_recording() -> Result<()> {
+    let session = Session::fake(Scenario::default())?;
+    session.click("dictation-primary")?;
+    session.named("dictation-status", "Recording")?;
+    // The bars settle in well under a second, out of sight of AT-SPI.
+    std::thread::sleep(Duration::from_secs(1));
+    session.screenshot("recording")?;
+    session.click("dictation-primary")?;
+    session.named("dictation-status", "Idle")?;
+    std::thread::sleep(Duration::from_secs(1));
+    session.screenshot("stopped")
 }
 
 /// A plugin keyed by the microphone, a gain renamed, a parallel group with a

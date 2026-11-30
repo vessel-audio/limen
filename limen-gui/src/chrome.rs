@@ -98,12 +98,7 @@ impl AppView {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(
-                                        Icon::empty()
-                                            .path(crate::assets::MARK)
-                                            .size(px(22.))
-                                            .text_color(cx.theme().primary),
-                                    ),
+                                    .child(crate::mark::mark(self, cx)),
                             )
                             .child(
                                 div()

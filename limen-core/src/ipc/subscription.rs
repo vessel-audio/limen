@@ -316,6 +316,7 @@ mod tests {
         levels.send_replace(Level {
             rms: 0.5,
             dbfs: -6.0,
+            ..Level::SILENCE
         });
         loop {
             if matches!(read_push(&mut reader).await, Push::Level { .. }) {
@@ -328,6 +329,7 @@ mod tests {
         levels.send_replace(Level {
             rms: 0.75,
             dbfs: -2.5,
+            ..Level::SILENCE
         });
         loop {
             if matches!(read_push(&mut reader).await, Push::Snapshot(_)) {

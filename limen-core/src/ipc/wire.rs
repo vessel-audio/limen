@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::v1::VERSION;
-use crate::audio::Level;
+use crate::audio::{Bands, Level};
 use crate::daemon::snapshot::{ERROR_CAP, StateSnapshot, capped};
 use crate::shortcut::status::ShortcutStatus;
 
@@ -50,8 +50,14 @@ pub enum Push {
     },
     /// A complete coalesced snapshot.
     Snapshot(Box<WireSnapshot>),
-    /// A rate-limited recording level.
-    Level { rms: f32, dbfs: f32 },
+    /// A rate-limited recording level. A daemon from before the voice's
+    /// bands were measured sends none.
+    Level {
+        rms: f32,
+        dbfs: f32,
+        #[serde(default)]
+        bands: Bands,
+    },
 }
 
 impl Push {
@@ -66,6 +72,35 @@ impl Push {
         Self::Level {
             rms: level.rms,
             dbfs: level.dbfs,
+            bands: level.bands,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Push;
+
+    #[test]
+    fn a_level_from_a_daemon_that_measures_no_bands_has_none() {
+        let read = |line: &str| serde_json::from_str::<Push>(line).unwrap();
+        assert_eq!(
+            [
+                read(r#"{"type":"level","rms":0.1,"dbfs":-20.0}"#),
+                read(r#"{"type":"level","rms":0.1,"dbfs":-20.0,"bands":[0.5,0.25,0,0,1]}"#),
+            ],
+            [
+                Push::Level {
+                    rms: 0.1,
+                    dbfs: -20.0,
+                    bands: [0.; 5],
+                },
+                Push::Level {
+                    rms: 0.1,
+                    dbfs: -20.0,
+                    bands: [0.5, 0.25, 0., 0., 1.],
+                },
+            ]
+        );
     }
 }

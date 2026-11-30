@@ -13,6 +13,7 @@ mod playback;
 mod plugins;
 #[cfg(target_os = "macos")]
 mod resample;
+mod spectrum;
 mod test_take;
 
 #[cfg(target_os = "macos")]
@@ -24,6 +25,8 @@ pub(crate) use chain::Chain;
 pub use chain::GRAPH_RATE;
 pub use playback::Playback;
 pub(crate) use plugins::PluginChains;
+pub(crate) use spectrum::Meter;
+pub use spectrum::{BANDS, Bands};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -39,6 +42,10 @@ pub struct Level {
     pub rms: f32,
     /// Amplitude in dBFS, floored at −96 dBFS.
     pub dbfs: f32,
+    /// How loud each of the voice's bands is, from 0 to 1, as a [`Meter`]
+    /// measures it; none, where only the loudness is.
+    #[serde(default)]
+    pub bands: Bands,
 }
 
 impl Level {
@@ -46,9 +53,10 @@ impl Level {
     pub const SILENCE: Self = Self {
         rms: 0.0,
         dbfs: -96.0,
+        bands: [0.0; BANDS],
     };
 
-    /// Measure one signed 16-bit PCM chunk.
+    /// Measure the loudness of one signed 16-bit PCM chunk.
     pub(crate) fn from_s16(samples: &[i16]) -> Self {
         let rms = match samples.is_empty() {
             true => 0.0,
@@ -67,6 +75,7 @@ impl Level {
         Self {
             rms,
             dbfs: (20.0 * rms.log10()).max(-96.0),
+            ..Self::SILENCE
         }
     }
 }
@@ -101,11 +110,12 @@ async fn forward_chunks(
     level: watch::Sender<Level>,
     mut read_chunk: impl AsyncFnMut() -> Result<Option<Vec<i16>>>,
 ) -> Result<()> {
+    let mut meter = Meter::default();
     let result = async {
         loop {
             match read_chunk().await? {
                 Some(pcm) => {
-                    level.send_replace(Level::from_s16(&pcm));
+                    level.send_replace(meter.measure(&pcm));
                     // A lagging consumer must not stall the microphone: drop frames.
                     match tx.try_send(pcm) {
                         Ok(()) => {}
@@ -245,6 +255,7 @@ mod tests {
             Level {
                 rms: 1.0,
                 dbfs: 0.0,
+                ..Level::SILENCE
             }
         );
         let square = Level::from_s16(&[i16::MIN, i16::MAX]);
@@ -288,6 +299,7 @@ mod tests {
             Level {
                 rms: 1.0,
                 dbfs: 0.0,
+                ..Level::SILENCE
             }
         );
         release_tx.send(()).unwrap();
@@ -307,6 +319,7 @@ mod tests {
         let (level, levels) = watch::channel(Level {
             rms: 0.5,
             dbfs: -6.0,
+            ..Level::SILENCE
         });
         let result = super::forward_chunks(tx, level.clone(), || async {
             Err(anyhow::anyhow!("read failed"))
