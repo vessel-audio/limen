@@ -314,4 +314,5 @@ routing.add_parallel: "Add in parallel with %{name}"
 routing.add_branch: Add a branch to this group
 routing.add_dry: Add to this dry branch
 routing.more: Options
+routing.drag_to_move: Drag to move
 routing.remove_step: "Remove %{name}"

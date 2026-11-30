@@ -1,11 +1,13 @@
 //! The Audio routing page: reading the daemon's rack, adding plugins from the
 //! "+" on each side of a step, a step's menu and its "×", dragging steps
-//! between series and parallel, branch volumes, and the test recording. The
+//! between series and parallel, the gain and branch volume sliders, and the
+//! test recording. The
 //! page edits a draft and asks the daemon to save each edit; the tests play
 //! the daemon's part by feeding back the replies the bridge would send.
 //!
-//! The controls a step shows when hovered are laid over it unseen until
-//! then, so a test clicks them by name as a pointer would after hovering.
+//! The "+" a step shows when hovered are laid over it unseen until then, so
+//! a test clicks them by name as a pointer would after hovering; a step's
+//! grip, wrench, and "×" are always there.
 
 use gpui_kit::{ScrollDelta, TestAppContext, point, px};
 use limen_core::{AudioGraphView, NodeStatus, PluginEntry, PluginLibrary, TestFiles};
@@ -112,25 +114,33 @@ fn from_menu(ui: &mut Ui, id: u32, item: &str) {
     ui.click(&format!("{item}-{id}"));
 }
 
-/// Grab the element `from` by its body, clear of the "+" laid over its
-/// edges (or in its middle, when it is a narrow bracket), and let it go
-/// over the middle of `to`, first scrolling the diagram, as a user would,
-/// until `to` is in sight.
-fn drag(ui: &mut Ui, from: &str, to: &str) {
+/// Scroll the diagram sideways, as a user would, until `id` is in sight.
+fn into_sight(ui: &mut Ui, id: &str) {
     let shown = ui.find("routing-diagram").bounds();
-    let past = (ui.find(to).bounds().right() + px(16.) - shown.right()).max(px(0.));
+    let past = (ui.find(id).bounds().right() + px(16.) - shown.right()).max(px(0.));
     ui.scroll("routing-diagram", ScrollDelta::Pixels(point(-past, px(0.))));
     assert!(
-        ui.find(to).bounds().right() <= ui.find("routing-diagram").bounds().right(),
-        "#{to} is still past the diagram's edge"
+        ui.find(id).bounds().right() <= ui.find("routing-diagram").bounds().right(),
+        "#{id} is still past the diagram's edge"
     );
-    let from = ui.find(from).bounds();
+}
+
+/// Grab the step `id` by its grip, the one place a step is dragged from, and
+/// let it go over the middle of `to`, first scrolling the diagram until `to`
+/// is in sight.
+fn drag(ui: &mut Ui, id: u32, to: &str) {
+    into_sight(ui, to);
+    let grab = ui.find(&format!("grip-{id}")).bounds().center();
     let to = ui.find(to).bounds().center();
-    let grab = match from.size.width < px(40.) {
-        true => from.center(),
-        false => point(from.left() + px(28.), from.top() + px(16.)),
-    };
     ui.drag(grab, to);
+}
+
+/// Grab the slider of the level `id` in its middle and let it go `fraction`
+/// of the way along it, past its end when more than 1.
+fn slide(ui: &mut Ui, id: &str, fraction: f32) {
+    let track = ui.find(&format!("{id}-slider")).bounds();
+    let to = point(track.left() + track.size.width * fraction, track.center().y);
+    ui.drag(track.center(), to);
 }
 
 /// Scroll the page to its end, where the test recording is.
@@ -276,7 +286,7 @@ fn a_step_dragged_into_a_gap_moves_there_in_series(cx: &mut TestAppContext) {
         rack(vec![plugin(2, "Gate"), plugin(3, "Eq"), plugin(4, "Comp")]),
         vec![],
     );
-    drag(&mut ui, "step-2", "gap-main-2");
+    drag(&mut ui, 2, "gap-main-2");
     assert_eq!(
         save_answered(&mut ui),
         rack(vec![plugin(3, "Eq"), plugin(2, "Gate"), plugin(4, "Comp")])
@@ -293,10 +303,10 @@ fn a_step_dragged_under_another_runs_in_parallel_and_dragged_out_runs_in_series_
         rack(vec![plugin(2, "Gate"), plugin(3, "Eq")]),
         vec![],
     );
-    drag(&mut ui, "step-3", "parallel-2");
+    drag(&mut ui, 3, "parallel-2");
     let grouped = save_answered(&mut ui);
     let (gate, eq) = (ui.find("step-2").bounds(), ui.find("step-3").bounds());
-    drag(&mut ui, "step-3", "gap-main-1");
+    drag(&mut ui, 3, "gap-main-1");
     let unrolled = save_answered(&mut ui);
     assert_eq!(
         (grouped, gate.top() < eq.top(), unrolled),
@@ -325,7 +335,7 @@ fn a_step_dropped_under_one_in_a_longer_branch_nests_a_group_there(cx: &mut Test
         )]),
         vec![],
     );
-    drag(&mut ui, "step-6", "parallel-3");
+    drag(&mut ui, 6, "parallel-3");
     assert_eq!(
         save_answered(&mut ui),
         rack(vec![group(
@@ -349,7 +359,7 @@ fn a_group_dropped_inside_itself_is_refused_with_a_notice(cx: &mut TestAppContex
         rack(vec![group(5, vec![vec![plugin(2, "Gate")], vec![]])]),
         vec![],
     );
-    drag(&mut ui, "step-5", "parallel-2");
+    drag(&mut ui, 5, "parallel-2");
     assert_eq!(
         (ui.sent(), ui.label("routing-notice")),
         (vec![], t!("routing.into_itself").to_string())
@@ -464,7 +474,66 @@ fn a_plugins_switch_in_its_corner_turns_it_off_and_back_on(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn a_branchs_volume_is_nudged_and_removing_a_branch_turns_its_group_back_into_series(
+fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_is_refused(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(&mut ui, rack(vec![Step::Gain { id: 2, db: 0. }]), vec![]);
+    // Its thumb is pressed clear of the "+" laid under the card.
+    let clear =
+        ui.find("gain-2-slider").bounds().bottom() <= ui.find("add-parallel-2").bounds().top();
+    slide(&mut ui, "gain-2", 0.75);
+    let (id, louder) = saved(ui.sent());
+    let shown = ui.label("gain-2");
+    ui.receive(BridgeEvent::AudioGraph {
+        id,
+        result: Err("a recording is using the plugins".to_string()),
+    });
+    assert_eq!(
+        (clear, louder, shown, ui.label("gain-2")),
+        (
+            true,
+            rack(vec![Step::Gain { id: 2, db: 12. }]),
+            "+12 dB".to_string(),
+            "+0 dB".to_string()
+        )
+    );
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_levels_decibels_or_its_slider_puts_it_back_at_0_db(cx: &mut TestAppContext) {
+    let routed = |gain: f32, volume: f32| {
+        rack(vec![
+            Step::Gain { id: 2, db: gain },
+            Step::Parallel {
+                id: 5,
+                branches: vec![
+                    Branch::of(vec![plugin(3, "Gate")]),
+                    Branch {
+                        volume_db: volume,
+                        steps: vec![],
+                    },
+                ],
+            },
+        ])
+    };
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(&mut ui, routed(12., -18.), vec![]);
+    ui.double_click("gain-2");
+    let gain = save_answered(&mut ui);
+    // -18 dB is the middle of a branch's range: the thumb is pressed, which
+    // moves nothing until the second press.
+    into_sight(&mut ui, "volume-5-1-slider");
+    ui.double_click("volume-5-1-slider");
+    let volume = save_answered(&mut ui);
+    assert_eq!(
+        (gain, volume, ui.label("volume-5-1")),
+        (routed(0., -18.), routed(0., 0.), "+0 dB".to_string())
+    );
+}
+
+#[gpui_kit::test]
+fn a_branchs_volume_follows_its_slider_and_removing_a_branch_turns_its_group_back_into_series(
     cx: &mut TestAppContext,
 ) {
     let mut ui = Ui::connected(cx, Daemon::default());
@@ -473,7 +542,9 @@ fn a_branchs_volume_is_nudged_and_removing_a_branch_turns_its_group_back_into_se
         rack(vec![group(5, vec![vec![plugin(2, "Gate")], vec![]])]),
         vec![],
     );
-    ui.click("volume-up-5-1");
+    // The "×" after the volume, past the diagram's edge.
+    into_sight(&mut ui, "remove-branch-5-1");
+    slide(&mut ui, "volume-5-1", 1.5);
     let louder = save_answered(&mut ui);
     let shown = ui.label("volume-5-1");
     ui.click("remove-branch-5-1");
@@ -485,12 +556,12 @@ fn a_branchs_volume_is_nudged_and_removing_a_branch_turns_its_group_back_into_se
                 branches: vec![
                     Branch::of(vec![plugin(2, "Gate")]),
                     Branch {
-                        volume_db: 1.,
+                        volume_db: 12.,
                         steps: vec![]
                     }
                 ]
             }]),
-            "+1 dB".to_string(),
+            "+12 dB".to_string(),
             rack(vec![plugin(2, "Gate")]),
         )
     );
@@ -549,7 +620,7 @@ fn only_one_save_is_out_at_a_time_and_what_was_edited_meanwhile_follows_it(
     ui.click("add-gain-item");
     let (id, first) = saved(ui.sent());
     // Edited before the daemon has answered: nothing is sent yet.
-    from_menu(&mut ui, 2, "menu-gain-up");
+    slide(&mut ui, "gain-2", 1.5);
     let waiting = ui.sent();
     ui.receive(BridgeEvent::AudioGraph {
         id,
@@ -558,7 +629,7 @@ fn only_one_save_is_out_at_a_time_and_what_was_edited_meanwhile_follows_it(
     let (_, follow) = saved(ui.sent());
     assert_eq!(
         (waiting, follow),
-        (vec![], rack(vec![Step::Gain { id: 2, db: 1. }]))
+        (vec![], rack(vec![Step::Gain { id: 2, db: 24. }]))
     );
 }
 
