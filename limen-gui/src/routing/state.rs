@@ -2,15 +2,17 @@
 //! the daemon after each edit. Nothing here touches the window, so the rules
 //! of arranging steps are tested without one.
 
+use std::ops::RangeInclusive;
+
 use limen_core::{AudioGraphView, NodeStatus, PluginEntry, TestFiles};
 use plugin_graph::{Place, PluginRef, Rack, Sidechain, Step, StepId};
 
 use crate::bridge::AudioRequest;
 
 /// The range a gain step can be set to, in decibels.
-const GAIN_RANGE: std::ops::RangeInclusive<f32> = -24.0..=24.0;
+const GAIN_RANGE: RangeInclusive<f32> = -24.0..=24.0;
 /// The range a branch's volume can be set to, in decibels.
-const VOLUME_RANGE: std::ops::RangeInclusive<f32> = -48.0..=12.0;
+const VOLUME_RANGE: RangeInclusive<f32> = -48.0..=12.0;
 
 /// What the page tells the user about the last thing they did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +48,26 @@ pub enum Move {
     BlendWithDry,
 }
 
+/// A level set in decibels on a slider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Level {
+    /// A gain step's.
+    Gain(StepId),
+    /// The volume of a group's branch: the group's id, and the branch's
+    /// place in it.
+    Branch(StepId, usize),
+}
+
+impl Level {
+    /// The decibels it can be set to.
+    pub fn range(self) -> RangeInclusive<f32> {
+        match self {
+            Level::Gain(_) => GAIN_RANGE,
+            Level::Branch(..) => VOLUME_RANGE,
+        }
+    }
+}
+
 pub struct RoutingState {
     /// The rack shown and edited, ahead of the daemon's while a save is in
     /// flight.
@@ -61,6 +83,11 @@ pub struct RoutingState {
     pub adding: Option<(String, Place)>,
     /// The step whose menu is open.
     pub menu: Option<StepId>,
+    /// The level whose slider is held: it runs ahead of the rack until let
+    /// go, and holding it drags no step.
+    pub turning: Option<Level>,
+    /// The group whose header is under the pointer, which lifts its box.
+    pub lifted: Option<StepId>,
     pub test: TestState,
     next_request: u64,
     /// The request about the rack that the daemon has not answered. Only one
@@ -88,6 +115,8 @@ impl Default for RoutingState {
             hovered: None,
             adding: None,
             menu: None,
+            turning: None,
+            lifted: None,
             test: TestState::Idle,
             next_request: 0,
             in_flight: None,
@@ -134,6 +163,9 @@ impl RoutingState {
                 self.hovered = None;
                 self.adding = None;
                 self.menu = None;
+                // A slider whose release never came, as off the window.
+                self.turning = None;
+                self.lifted = None;
                 None
             }
             (true, true) | (false, false) => None,
@@ -364,28 +396,48 @@ impl RoutingState {
         })
     }
 
-    /// Change a gain step's level by `decibels`.
-    pub fn nudge_gain(&mut self, id: StepId, decibels: f32) -> Option<AudioRequest> {
-        self.edit_step(id, |step| {
-            if let Step::Gain { db, .. } = step {
-                *db = (*db + decibels).clamp(*GAIN_RANGE.start(), *GAIN_RANGE.end());
-            }
-        })
+    /// Every level in the rack, each gain's and each branch's, with what it
+    /// is set to.
+    pub fn levels(&self) -> Vec<(Level, f32)> {
+        self.rack
+            .iter()
+            .flat_map(Rack::all_steps)
+            .flat_map(|step| match step {
+                Step::Gain { id, db } => vec![(Level::Gain(*id), *db)],
+                Step::Parallel { id, branches } => branches
+                    .iter()
+                    .enumerate()
+                    .map(|(index, branch)| (Level::Branch(*id, index), branch.volume_db))
+                    .collect(),
+                Step::Plugin { .. } => Vec::new(),
+            })
+            .collect()
     }
 
-    /// Change a branch's volume by `decibels`.
-    pub fn nudge_volume(
-        &mut self,
-        group: StepId,
-        branch: usize,
-        decibels: f32,
-    ) -> Option<AudioRequest> {
-        let now = match self.rack.as_ref()?.step(group)? {
-            Step::Parallel { branches, .. } => branches.get(branch)?.volume_db,
-            Step::Plugin { .. } | Step::Gain { .. } => return None,
-        };
-        let db = (now + decibels).clamp(*VOLUME_RANGE.start(), *VOLUME_RANGE.end());
-        self.edit(|rack| rack.set_volume(group, branch, db))
+    /// Set `level` to `decibels`, kept in its range; nothing is saved when
+    /// it is there already.
+    pub fn set_level(&mut self, level: Level, decibels: f32) -> Option<AudioRequest> {
+        let range = level.range();
+        let db = decibels.clamp(*range.start(), *range.end());
+        let (_, now) = self
+            .levels()
+            .into_iter()
+            .find(|(found, _)| *found == level)?;
+        match now == db {
+            true => None,
+            false => self.edit(|rack| match level {
+                Level::Gain(id) => match rack.step_mut(id) {
+                    Some(Step::Gain { db: gain, .. }) => {
+                        *gain = db;
+                        Ok(())
+                    }
+                    Some(Step::Plugin { .. } | Step::Parallel { .. }) | None => {
+                        Err(plugin_graph::EditError::NoStep(id))
+                    }
+                },
+                Level::Branch(group, branch) => rack.set_volume(group, branch, db),
+            }),
+        }
     }
 
     /// Take a branch out of its group, with its steps.
@@ -412,7 +464,7 @@ mod tests {
     use limen_core::{AudioGraphView, PluginEntry};
     use plugin_graph::{Branch, ChainRef, Place, PluginRef, Rack, Sidechain, Step};
 
-    use super::{Dragged, Move, Notice, RoutingState};
+    use super::{Dragged, Level, Move, Notice, RoutingState};
     use crate::bridge::AudioRequest;
 
     fn view_of(rack: Rack) -> AudioGraphView {
@@ -613,7 +665,10 @@ mod tests {
     fn edits_made_while_a_save_is_out_wait_and_go_as_one_save_after_it() {
         let mut state = loaded(Rack::default());
         let first = state.insert_gain(end(&state));
-        let (second, third) = (state.nudge_gain(2, 3.), state.nudge_gain(2, 2.));
+        let (second, third) = (
+            state.set_level(Level::Gain(2), 3.),
+            state.set_level(Level::Gain(2), 5.),
+        );
         let Some(AudioRequest::Set { id, rack }) = first else {
             panic!("the first edit is saved at once");
         };
@@ -647,7 +702,7 @@ mod tests {
         let Some(AudioRequest::Set { id, .. }) = state.insert_gain(end(&state)) else {
             panic!("an edit is saved with Set");
         };
-        state.nudge_gain(2, 3.);
+        state.set_level(Level::Gain(2), 3.);
         let follow = state.graph_reply(id, Err("a plugin did not load".to_string()));
         assert_eq!(
             (follow, state.rack, state.notice),
@@ -667,11 +722,13 @@ mod tests {
                 branches: vec![Branch::of(vec![plugin(2, "Gate")]), Branch::of(vec![])],
             }],
         });
-        let request = state.nudge_volume(5, 1, 20.);
+        let request = state.set_level(Level::Branch(5, 1), 20.);
         let louder = saved(&mut state, request);
+        // Already at the top of its range, it has nothing more to save.
+        let past_the_top = state.set_level(Level::Branch(5, 1), 30.);
         let request = state.remove_branch(5, 1);
         assert_eq!(
-            (louder, saved(&mut state, request)),
+            (louder, past_the_top, saved(&mut state, request)),
             (
                 Some(Rack {
                     steps: vec![Step::Parallel {
@@ -685,6 +742,7 @@ mod tests {
                         ]
                     }]
                 }),
+                None,
                 Some(Rack {
                     steps: vec![plugin(2, "Gate")]
                 })

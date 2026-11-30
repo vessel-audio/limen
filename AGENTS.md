@@ -49,7 +49,7 @@ hand-roll a control the kit already has, and don't restyle one at a single call 
 - Buttons: `.primary()` for a section's one main action. The default variant for a standalone
   control: its fill is opaque. `.ghost()` for icon actions on a card (the wrench, `×`). Avoid `.outline()`
   over wires or edges, because its fill is translucent in dark mode. A circular icon button is the
-  default variant, 36px square, `rounded(px(18.))` (`add_button` in `routing/picker.rs`).
+  default variant, 24px square, `rounded(px(12.))` (`add_button` in `routing/picker.rs`).
 - On/off state that should be visible at a glance: a kit `Switch` (`.xsmall()` on a card), always
   shown rather than revealed on hover (the plugin switch in `routing/card.rs`).
 - Make every control's owner obvious. Box what belongs together, as the routing diagram draws each

@@ -91,6 +91,8 @@ pub struct AppView {
     /// The routing page's picker of plugins to add: its search and the
     /// item it has highlighted.
     pub routing_picker: Entity<CommandState>,
+    /// The sliders of the routing's gains and branch volumes.
+    pub routing_levels: crate::routing::Levels,
     /// The test recording being played, if any.
     pub playing: Option<crate::routing::Playing>,
     pub usage: crate::pages::UsageState,
@@ -242,6 +244,7 @@ impl AppView {
             routing_diagram: ScrollHandle::new(),
             routing: crate::routing::RoutingState::default(),
             routing_picker,
+            routing_levels: crate::routing::Levels::default(),
             playing: None,
             usage: crate::pages::UsageState::default(),
             transcript: crate::pages::TranscriptState::default(),
@@ -554,7 +557,7 @@ impl Render for AppView {
         pages::follow_transcript(self, cx);
         crate::settings::follow_network(self, window, cx);
         crate::settings::follow_plugins(self);
-        crate::routing::follow(self);
+        crate::routing::follow(self, window, cx);
         let page = match self.page {
             Page::Dictation => div()
                 .v_flex()

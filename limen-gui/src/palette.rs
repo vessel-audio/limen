@@ -65,6 +65,10 @@ pub fn apply(accent: Accent, cx: &mut App) {
         theme.colors.button_primary_hover = deep;
         theme.colors.button_primary_active = deep;
         theme.colors.button_primary_foreground = accent.foreground();
+        // A slider fills in ink, coral being kept for the one main action,
+        // and its thumb is the canvas.
+        theme.colors.slider_bar = foreground;
+        theme.colors.slider_thumb = background;
         theme.colors.button = background;
         theme.colors.button_foreground = foreground;
         theme.colors.button_hover = hover;

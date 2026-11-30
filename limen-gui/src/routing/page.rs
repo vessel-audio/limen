@@ -67,8 +67,9 @@ impl AppView {
 }
 
 /// Called as the page is drawn: ask the daemon for the graph when the page is
-/// shown, and let go of a recording that has played to its end.
-pub(crate) fn follow(view: &mut AppView) {
+/// shown, keep the levels' sliders with the rack, and let go of a recording
+/// that has played to its end.
+pub(crate) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
     let dictation = view.model.snapshot.as_ref().map(|snapshot| {
         (
             snapshot.state.take,
@@ -80,6 +81,7 @@ pub(crate) fn follow(view: &mut AppView) {
     });
     let request = view.routing.follow(view.page == Page::Routing, dictation);
     view.send_audio(request);
+    super::level::follow(view, window, cx);
     if view
         .playing
         .as_mut()

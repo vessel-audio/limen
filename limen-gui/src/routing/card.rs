@@ -1,28 +1,34 @@
 //! A plugin or a gain on the diagram, drawn as DESIGN.md's connector tile:
-//! its name and status pills on canvas behind a hairline, the coral focus
-//! ring when selected; a plugin's on/off switch before its name, always
-//! there, as a device's activator leads its title; and, hovered, the "+" on
-//! its sides and under it and the wrench and "×" in its corner.
+//! its name and, under it, a plugin's status pills or a gain's slider, on
+//! canvas behind a hairline, the coral focus ring when selected; a plugin's
+//! on/off switch before its name, always there, as a device's activator
+//! leads its title; the grip in its top left corner, the one place it is
+//! dragged from, and the wrench and "×" in its top right, always there too;
+//! and, hovered, a darker hairline and the "+" on its sides and under it.
 
 use gpui_kit::accesskit::Toggled;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, button::ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, button::ButtonVariants};
 use gpui_kit::*;
-use plugin_graph::{ChainRef, Place, Sidechain, Step};
+use plugin_graph::{ChainRef, Place, Sidechain, Step, StepId};
 
 use super::diagram::{CAPTION, CARD_HEIGHT, CARD_WIDTH, PLUS, STRIP, reveal, shown};
 use super::drop::{Preview, name, target};
+use super::level::fader;
 use super::menu::step_menu;
 use super::picker::add_button;
-use super::state::Dragged;
+use super::state::{Dragged, Level};
 use crate::a11y;
 use crate::app::AppView;
 use crate::bridge::AudioRequest;
 
-/// How far the corner's controls sit in from the card's top right edges.
+/// How far the corners' controls sit in from the card's edges.
 const INSET: f32 = 6.;
+/// How wide and tall a grip is.
+const GRIP: f32 = 20.;
 /// How wide the wrench and "×" are side by side.
 const CORNER: f32 = 40.;
 /// Where a plugin's switch starts, clear of the "+" laid over the card's
@@ -85,7 +91,7 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
         .children(badges)
 }
 
-/// The wrench and "×" in a step's top right corner.
+/// The wrench and "×" in a step's top right corner, always there.
 pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> Div {
     let id = step.id();
     let remove = rust_i18n::t!("routing.remove_step", name = name(step)).to_string();
@@ -104,9 +110,42 @@ pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> 
     )
 }
 
+/// The grip a step called `label` is dragged by, the one place it is picked
+/// up from: its dots and the grabbing hand over them say so, as its tooltip
+/// does in words. Hovered, the dots darken; it has no fill, as it is not a
+/// button.
+pub(super) fn grip(id: StepId, label: String, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let (rest, hovered) = (theme.muted_foreground, theme.foreground);
+    let grip_id = SharedString::from(format!("grip-{id}"));
+    let hint = rust_i18n::t!("routing.drag_to_move").to_string();
+    div()
+        .id(grip_id.clone())
+        .flex_shrink_0()
+        .size(px(GRIP))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_grab()
+        .text_color(rest)
+        .hover(move |style| style.text_color(hovered))
+        .child(Icon::new(IconName::GripVertical).small())
+        .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+        .on_drag(Dragged(id), move |_, _, _, cx| {
+            cx.new(|_| Preview(label.clone()))
+        })
+        .test_support()
+        .accessibility_id(grip_id)
+}
+
+/// The hairline of a step under the pointer, darker than at rest.
+pub(super) fn lifted(cx: &App) -> Hsla {
+    cx.theme().muted_foreground.opacity(0.6)
+}
+
 /// A selected step's border: coral, with a soft coral ring outside it, as
 /// DESIGN.md marks a focused field.
-fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
+pub(super) fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
     match selected {
         true => vec![BoxShadow {
             color: cx.theme().primary.opacity(0.15),
@@ -119,10 +158,10 @@ fn ring(selected: bool, cx: &App) -> Vec<BoxShadow> {
     }
 }
 
-/// A plugin or a gain, as a connector tile: its name and status, selected
-/// by a click and opened by a double click; the "+" on its sides and under
-/// it, its corner, and the strip under it that takes a dragged step in
-/// parallel with it.
+/// A plugin or a gain, as a connector tile: a plugin's name and status, or
+/// a gain's slider, selected by a click and a plugin opened by a double
+/// click; the "+" on its sides and under it, its corner, and the strip under
+/// it that takes a dragged step in parallel with it.
 pub(super) fn card(
     view: &AppView,
     step: &Step,
@@ -137,10 +176,13 @@ pub(super) fn card(
         .routing
         .status(id)
         .is_some_and(|status| status.problem.is_some());
-    let border = match (selected, failed) {
-        (true, _) => theme.primary,
-        (false, true) => theme.danger,
-        (false, false) => theme.border,
+    // Hovered, the hairline of a card neither selected nor failed darkens,
+    // as a tile's that can be picked up: no fill or shadow, which would make
+    // it read as a button.
+    let (border, hovered) = match (selected, failed) {
+        (true, _) => (theme.primary, theme.primary),
+        (false, true) => (theme.danger, theme.danger),
+        (false, false) => (theme.border, lifted(cx)),
     };
     let label = name(step);
     let plugin = matches!(step, Step::Plugin { .. });
@@ -181,6 +223,22 @@ pub(super) fn card(
         Some(_) => LEAD + SWITCH + 8.,
         None => 24.,
     };
+    // Under the name, a gain's slider, kept as clear of the "+" on the right
+    // edge as of the one on the left, and above the one under the card, so
+    // that pressing its thumb never reaches them; or a plugin's status.
+    let (title, detail, below) = match step {
+        Step::Gain { id, .. } => {
+            let gain = rust_i18n::t!("routing.gain").to_string();
+            (
+                gain.clone(),
+                // 8px more than the card's own 16px on the right: the 24px
+                // it has on the left.
+                fader(view, Level::Gain(*id), gain, cx).pr_2(),
+                PLUS / 2.,
+            )
+        }
+        Step::Plugin { .. } | Step::Parallel { .. } => (label.clone(), badges(view, step, cx), 0.),
+    };
     let element_id = SharedString::from(format!("step-{id}"));
     let body = div()
         .id(element_id.clone())
@@ -191,12 +249,13 @@ pub(super) fn card(
         .gap_1()
         .pl(px(lead))
         .pr_4()
+        .pb(px(below))
         .rounded_xl()
         .border_1()
         .border_color(border)
+        .hover(move |style| style.border_color(hovered))
         .shadow(ring(selected, cx))
         .bg(theme.background)
-        .cursor_pointer()
         .child(
             div()
                 // Clear of the corner's controls by 4px, past the card's
@@ -206,9 +265,9 @@ pub(super) fn card(
                 .font_medium()
                 .text_color(ink)
                 .truncate()
-                .child(label.clone()),
+                .child(title),
         )
-        .child(badges(view, step, cx))
+        .child(detail)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             // Not the diagram's click, which would let go of it again.
             cx.stop_propagation();
@@ -218,10 +277,6 @@ pub(super) fn card(
             }
             cx.notify();
         }))
-        .on_drag(Dragged(id), {
-            let label = label.clone();
-            move |_, _, _, cx| cx.new(|_| Preview(label.clone()))
-        })
         .test_support()
         .accessibility_id(element_id)
         .role(Role::Button)
@@ -299,17 +354,22 @@ pub(super) fn card(
                         beside,
                         cx,
                     )),
-                div()
-                    .absolute()
-                    .right(px(INSET))
-                    .top(px(STRIP + INSET))
-                    .child(corner(view, step, cx)),
             ]
             .into_iter()
             .map(|control| reveal(&hover, show, control))
             .collect()
         }
     };
+    let corner = div()
+        .absolute()
+        .right(px(INSET))
+        .top(px(STRIP + INSET))
+        .child(corner(view, step, cx));
+    let handle = div()
+        .absolute()
+        .left(px(INSET))
+        .top(px(STRIP + INSET))
+        .child(grip(id, label.clone(), cx));
     div()
         .relative()
         .group(hover.clone())
@@ -319,5 +379,7 @@ pub(super) fn card(
         .child(body)
         .child(strip)
         .children(controls)
+        .child(corner)
+        .child(handle)
         .children(switch)
 }

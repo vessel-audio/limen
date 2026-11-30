@@ -1,7 +1,7 @@
 //! A step's wrench: the kit's dropdown menu of what can be done with the step.
-//! A plugin's editor and its switches, checked while on; a gain's level; the
-//! moves that would go somewhere, leaving out the rest as a contextual menu
-//! leaves out what does not apply; and removing it.
+//! A plugin's editor and its switches, checked while on; the moves that would
+//! go somewhere, leaving out the rest as a contextual menu leaves out what
+//! does not apply; and removing it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
@@ -21,7 +21,6 @@ enum Act {
     Edit,
     Enabled,
     Sidechain,
-    Gain(f32),
     Move(Move),
     Remove,
 }
@@ -70,18 +69,7 @@ pub(super) fn step_menu(
                 Act::Sidechain,
             ),
         ],
-        Step::Gain { .. } => [("down", -1.), ("up", 1.)]
-            .map(|(direction, delta)| {
-                entry(
-                    &format!("gain-{direction}"),
-                    format!("{} {delta:+.0} dB", rust_i18n::t!("routing.gain")),
-                    false,
-                    Act::Gain(delta),
-                )
-            })
-            .into_iter()
-            .collect(),
-        Step::Parallel { .. } => Vec::new(),
+        Step::Gain { .. } | Step::Parallel { .. } => Vec::new(),
     };
     let moves = [
         ("earlier", "routing.move_earlier", Move::Earlier),
@@ -147,7 +135,6 @@ pub(super) fn step_menu(
                                         Act::Edit => Some(AudioRequest::OpenEditor { node: id }),
                                         Act::Enabled => this.routing.toggle_enabled(id),
                                         Act::Sidechain => this.routing.toggle_sidechain(id),
-                                        Act::Gain(delta) => this.routing.nudge_gain(id, delta),
                                         Act::Move(how) => this.routing.move_step(id, how),
                                         Act::Remove => this.routing.remove(id),
                                     };

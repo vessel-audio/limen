@@ -314,4 +314,5 @@ routing.add_parallel: "与 %{name} 并联添加"
 routing.add_branch: 为这个并联组添加分支
 routing.add_dry: 添加到这条干声分支
 routing.more: 选项
+routing.drag_to_move: 拖动以移动
 routing.remove_step: "移除 %{name}"

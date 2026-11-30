@@ -1,20 +1,23 @@
 //! The diagram that is the routing page: the microphone, the rack's steps
-//! from left to right, and the recognizer. Steps in series sit side by side;
-//! a parallel group stacks its branches between two brackets, each branch
-//! ending in its volume.
+//! from left to right, and the recognizer, wired together with the signal
+//! flowing along the wires. Steps in series sit side by side; a parallel
+//! group stacks its branches between the bus that splits the signal into
+//! them and the one that merges it again, each branch ending in its volume.
 //!
-//! Everything is done on the diagram itself. Hovering a step shows a "+" on
-//! each side where a plugin can go (and under it, to add one in parallel),
-//! a wrench for its menu, and a "×" to remove it; a clicked step keeps them
+//! Everything is done on the diagram itself. Each step always shows a wrench
+//! for its menu and a "×" to remove it. Hovering a step darkens its outline,
+//! under a grabbing hand, and shows a "+" on each side where a plugin can go
+//! (and under a card, to add one in parallel); a clicked step keeps them
 //! shown. Steps are dragged to move them: a gap takes a step in series, the
-//! strip under a step takes it in parallel, and the strip under a group adds
-//! a branch, which a line at the top of the diagram says while dragging.
+//! strip under a step takes it in parallel, and the foot of a group adds a
+//! branch, which a line at the top of the diagram says while dragging.
 //!
 //! The look follows DESIGN.md: the diagram is a soft cream card; the
 //! microphone, the recognizer, the steps, and each branch's volume are
 //! hairline-bordered canvas tiles like its connector tiles, never the
-//! surface-card tone, which in dark mode is the diagram's own; a selected
-//! step wears the coral focus ring, and a "+" is its circular icon button.
+//! surface-card tone, which in dark mode is the diagram's own, and so is a
+//! group's box; a selected step wears the coral focus ring, and a "+" is its
+//! circular icon button, at 24px rather than 36px, as there are many.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
@@ -25,6 +28,7 @@ use plugin_graph::{ChainRef, Place, Rack, Step, StepId};
 
 use super::card::card;
 use super::drop::{describe, target};
+use super::flow::{flowing, wire};
 use super::group::group;
 use super::picker::add_button;
 use crate::a11y;
@@ -39,10 +43,8 @@ pub(super) const CARD_HEIGHT: f32 = 76.;
 pub(super) const GAP: f32 = 48.;
 /// How tall the strip under a step or a group is.
 pub(super) const STRIP: f32 = 18.;
-/// How wide a group's brackets are.
-pub(super) const BRACKET: f32 = 12.;
 /// The diameter of a "+", DESIGN.md's circular icon button.
-pub(super) const PLUS: f32 = 36.;
+pub(super) const PLUS: f32 = 24.;
 /// DESIGN.md's caption size, 13px.
 pub(super) const CAPTION: f32 = 0.8125;
 
@@ -76,17 +78,10 @@ pub(super) fn reveal(hover: &SharedString, shown: bool, control: Div) -> Div {
     }
 }
 
-/// The line a signal travels along.
-pub(super) fn wire(cx: &App) -> Div {
-    div()
-        .h(px(1.5))
-        .flex_1()
-        .bg(cx.theme().muted_foreground.opacity(0.45))
-}
-
 pub(super) fn diagram(view: &AppView, cx: &mut Context<AppView>) -> impl IntoElement {
     let rack = view.routing.rack.clone().unwrap_or_default();
-    let dragging = cx.has_active_drag();
+    // A slider's thumb is dragged too, but it moves no step.
+    let dragging = cx.has_active_drag() && view.routing.turning.is_none();
     let theme = cx.theme();
     // What letting go would do, over the diagram rather than above it, so
     // nothing moves while it changes: a small ink pill.
@@ -134,7 +129,7 @@ pub(super) fn diagram(view: &AppView, cx: &mut Context<AppView>) -> impl IntoEle
             this.routing.selection = None;
             cx.notify();
         }))
-        .child(
+        .child(flowing(
             div()
                 .h_flex()
                 .flex_shrink_0()
@@ -151,7 +146,7 @@ pub(super) fn diagram(view: &AppView, cx: &mut Context<AppView>) -> impl IntoEle
                 ))
                 .child(series(view, &rack.steps, ChainRef::Main, dragging, cx))
                 .child(endpoint(view, End::Recognizer, end, dragging, cx)),
-        )
+        ))
         .children(hint)
         .test_support();
     // The kit's scrollbar laid over it, as the pages lay theirs, which says
@@ -356,9 +351,9 @@ fn gap(
         .rounded_lg()
         .h_flex()
         .items_center()
-        .child(wire(cx))
+        .child(wire(view, cx))
         .children(marker)
         .children(dry)
-        .child(wire(cx));
+        .child(wire(view, cx));
     target(base, place, cx)
 }
