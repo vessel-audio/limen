@@ -329,7 +329,8 @@ impl Session {
     }
 
     /// Turn the wheel over the node's scroll view until the whole node shows,
-    /// as a user scrolls to a control before pressing it.
+    /// up or down and then sideways, as a user scrolls to a control before
+    /// pressing it.
     pub fn reveal<'a>(&self, target: impl Into<Target<'a>>) -> Result<Node> {
         let target = target.into();
         for _ in 0..40 {
@@ -342,13 +343,28 @@ impl Session {
             else {
                 return Ok(node);
             };
-            let button = match (bounds.y < view.y, bounds.bottom() > view.bottom()) {
-                (true, _) => Button::WheelUp,
-                (false, true) => Button::WheelDown,
-                (false, false) => return Ok(node),
+            // Up or down first, then sideways, as the routing diagram
+            // scrolls.
+            let button = match (
+                bounds.y < view.y,
+                bounds.bottom() > view.bottom(),
+                bounds.x < view.x,
+                bounds.right() > view.right(),
+            ) {
+                (true, _, _, _) => Button::WheelUp,
+                (false, true, _, _) => Button::WheelDown,
+                (false, false, true, _) => Button::WheelLeft,
+                (false, false, false, true) => Button::WheelRight,
+                (false, false, false, false) => return Ok(node),
             };
             let (x, y) = view.center();
             self.x11().scroll(x, y, button, 1)?;
+            // The diagram's cards show their "+" and its tooltip on hover:
+            // left under a pointer they slide past, they come and go while
+            // the tree is walked. Its corner hovers nothing.
+            if matches!(button, Button::WheelLeft | Button::WheelRight) {
+                self.x11().move_to(view.x + 4, view.y + 4)?;
+            }
         }
         bail!("{target:?} never scrolled fully into view")
     }
@@ -434,6 +450,12 @@ impl Session {
             self.x11().release(Button::Left)?;
         }
         Ok(())
+    }
+
+    /// Keep what the screen shows as `<name>.png` among the case's artifacts.
+    pub fn screenshot(&self, name: &str) -> Result<()> {
+        self.x11()
+            .screenshot(&self.artifacts.join(format!("{name}.png")))
     }
 
     /// Wait for the control panel to exit and report how it did.

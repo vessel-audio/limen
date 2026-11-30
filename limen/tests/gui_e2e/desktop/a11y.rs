@@ -47,6 +47,10 @@ impl Bounds {
     pub fn bottom(self) -> i32 {
         self.y + self.height
     }
+
+    pub fn right(self) -> i32 {
+        self.x + self.width
+    }
 }
 
 impl Node {
