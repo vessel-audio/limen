@@ -2,7 +2,8 @@
 //! core's own types, records every request, and follows the daemon's take
 //! lifecycle closely enough for the GUI: starting records, stopping
 //! transcribes for a while and then keeps the transcript in history, and a
-//! start during transcription queues the next take behind it.
+//! start during transcription queues the next take behind it. It has no
+//! audio routing, unless a preview's scenario gives it a rack to show.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -13,10 +14,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use limen_core::{
-    Backend, Config, ConfigSummary, Control, DictationState, DictationStatus, HistoryEntry,
-    HistoryOutcome, Paths, PerAction, Push, RequestEntry, RequestOutcome, SessionState, Shortcut,
-    ShortcutStatus, StateSnapshot, WireSnapshot, v1,
+    AudioGraphView, Backend, Config, ConfigSummary, Control, DictationState, DictationStatus,
+    HistoryEntry, HistoryOutcome, Paths, PerAction, Push, RequestEntry, RequestOutcome,
+    SessionState, Shortcut, ShortcutStatus, StateSnapshot, WireSnapshot, v1,
 };
+use plugin_graph::Rack;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -40,6 +42,10 @@ pub struct Scenario {
     /// How long a provider reload waits before answering, for edits made
     /// while a save is in flight.
     pub provider_reload_ms: u64,
+    /// The rack the Audio routing page shows, kept as the page saves it, for
+    /// the previews; none answers that there is no audio routing, as the
+    /// cases expect.
+    pub rack: Option<Rack>,
 }
 
 impl Default for Scenario {
@@ -61,6 +67,7 @@ impl Default for Scenario {
             },
             transcribe_ms: 300,
             provider_reload_ms: 0,
+            rack: None,
         }
     }
 }
@@ -315,21 +322,45 @@ async fn connection(stream: UnixStream, daemon: Arc<Mutex<Daemon>>, paths: &Path
             },
         },
         // No case drives audio routing: the in-process UI tests cover its
-        // pages, and the plugin tests its hosting.
-        v1::Request::AudioLibraryGet
-        | v1::Request::AudioLibraryFolders { .. }
+        // pages, and the plugin tests its hosting. A preview's rack is shown,
+        // with no plugins to add, and kept as it is saved.
+        v1::Request::AudioLibraryGet => match daemon.lock().await.scenario.rack {
+            Some(_) => v1::Reply::AudioLibrary(Default::default()),
+            None => no_audio(),
+        },
+        v1::Request::AudioGraphGet => match daemon.lock().await.scenario.rack.clone() {
+            Some(rack) => v1::Reply::AudioGraph(AudioGraphView {
+                rack,
+                nodes: Vec::new(),
+            }),
+            None => no_audio(),
+        },
+        v1::Request::AudioGraphSet { rack } => match &mut daemon.lock().await.scenario.rack {
+            Some(kept) => {
+                *kept = rack.clone();
+                v1::Reply::AudioGraph(AudioGraphView {
+                    rack,
+                    nodes: Vec::new(),
+                })
+            }
+            None => no_audio(),
+        },
+        v1::Request::AudioLibraryFolders { .. }
         | v1::Request::AudioLibraryScan
         | v1::Request::AudioLibraryAdd { .. }
         | v1::Request::AudioLibraryRemove { .. }
         | v1::Request::AudioLibraryRestore
-        | v1::Request::AudioGraphGet
-        | v1::Request::AudioGraphSet { .. }
         | v1::Request::AudioEditorOpen { .. }
-        | v1::Request::AudioTest { .. } => v1::Reply::Error {
-            message: "the fake daemon has no audio routing".to_string(),
-        },
+        | v1::Request::AudioTest { .. } => no_audio(),
     };
     send(&mut writer, &reply).await
+}
+
+/// The answer to an audio request, from a daemon without audio routing.
+fn no_audio() -> v1::Reply {
+    v1::Reply::Error {
+        message: "the fake daemon has no audio routing".to_string(),
+    }
 }
 
 /// Move a recording take into transcription, then keep its transcript.

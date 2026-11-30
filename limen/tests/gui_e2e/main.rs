@@ -10,6 +10,10 @@
 //!
 //! Run them with `cargo gui-e2e` inside `nix develop`; every case leaves a
 //! final screenshot and its logs under `target/tmp/gui-e2e/<module>/<case>/`.
+//! `cargo gui-preview` runs the previews instead (`cases/previews.rs`):
+//! pages set out and screenshotted, light and dark, for a look rather than a
+//! check, each shot kept under `target/tmp/gui-e2e/previews/<case>/`. CI
+//! leaves them out but lints them, so they keep building.
 
 //! Linux-only: the harness boots Xvfb with private D-Bus and AT-SPI buses
 //! and drives the app with XTest. On other platforms it compiles to a stub
@@ -46,14 +50,19 @@ fn main() -> ExitCode {
     }
 }
 
-/// Run every case whose name contains one of the filters, or all of them.
+/// Run every case whose name contains one of the filters, or all of them;
+/// of the previews instead with `--previews`.
 #[cfg(target_os = "linux")]
 fn run(args: &[String]) -> ExitCode {
     let filters = args
         .iter()
         .filter(|arg| !arg.starts_with('-'))
         .collect::<Vec<_>>();
-    let selected = cases::ALL
+    let cases = match args.iter().any(|arg| arg == "--previews") {
+        true => cases::PREVIEWS,
+        false => cases::ALL,
+    };
+    let selected = cases
         .iter()
         .filter(|case| {
             filters.is_empty()

@@ -46,6 +46,8 @@ pub enum Button {
     Left = 1,
     WheelUp = 4,
     WheelDown = 5,
+    WheelLeft = 6,
+    WheelRight = 7,
 }
 
 /// A client message the application sent to the window manager.
@@ -360,6 +362,20 @@ impl X11 {
                 protocols,
                 [delete, x11rb::CURRENT_TIME, 0, 0, 0],
             ),
+        )?;
+        self.input.sync()?;
+        Ok(())
+    }
+
+    /// Resize the top-level window with this `WM_CLASS`, as dragging its
+    /// corner would.
+    pub fn resize(&self, class: &str, width: u32, height: u32) -> Result<()> {
+        let window = self.window(class)?;
+        self.input.configure_window(
+            window,
+            &x11rb::protocol::xproto::ConfigureWindowAux::new()
+                .width(width)
+                .height(height),
         )?;
         self.input.sync()?;
         Ok(())

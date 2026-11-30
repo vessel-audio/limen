@@ -13,7 +13,7 @@ use crate::desktop::{Key, SystemScheme};
 use crate::session::{Launch, Session};
 
 /// Whether the content panel is painted dark, sampled beside the title.
-fn dark(session: &Session) -> Result<bool> {
+pub(super) fn dark(session: &Session) -> Result<bool> {
     let title = session.settled("page-title")?.bounds.context("no title")?;
     let [red, green, blue] = session.x11().pixel(title.x - 12, title.center().1)?;
     Ok(u32::from(red) + u32::from(green) + u32::from(blue) < 300)

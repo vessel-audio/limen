@@ -1,10 +1,12 @@
-//! The cases, grouped by the part of the window they exercise.
+//! The cases, grouped by the part of the window they exercise, and the
+//! previews, which only `--previews` runs.
 
 mod dictation;
 mod lifecycle;
 mod models;
 mod navigation;
 mod network;
+mod previews;
 mod settings;
 mod shortcuts;
 mod window;
@@ -40,6 +42,12 @@ pub const ALL: &[Case] = cases![
     lifecycle::stopping_asks_first_and_start_brings_it_back,
     lifecycle::restarting_replaces_the_daemon,
     lifecycle::a_failed_start_offers_the_log,
+];
+
+/// Pages screenshotted for a look, which only `--previews` runs.
+pub const PREVIEWS: &[Case] = cases![
+    previews::the_routing_page_in_light,
+    previews::the_routing_page_in_dark,
 ];
 
 /// How many times the daemon was sent `request`.

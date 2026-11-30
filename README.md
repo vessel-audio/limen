@@ -30,6 +30,8 @@ cargo build --release
 
 With Nix: `nix build` then `nix run . -- daemon`; `nix develop` enters the
 dev shell. The GUI has desktop end-to-end tests on Linux: `cargo gui-e2e`.
+`cargo gui-preview` screenshots pages, light and dark, into
+`target/tmp/gui-e2e/previews/` for a look; CI leaves it out.
 
 On macOS, `nix build .#limen` produces `result/Applications/Limen.app`
 (`result/bin/limen` links into it). Copy or link it into `/Applications` and

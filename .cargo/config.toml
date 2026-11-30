@@ -1,3 +1,5 @@
 [alias]
 # Desktop E2E for the control panel; needs the tools from `nix develop`.
 gui-e2e = "test -p limen --features gui --test gui_e2e --"
+# Its previews: pages screenshotted for a look, which CI leaves out.
+gui-preview = "test -p limen --features gui --test gui_e2e -- --previews"
