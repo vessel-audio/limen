@@ -465,7 +465,7 @@ async fn subscribe(
                     matches!(state.dictation.state, DictationState::Recording { .. })
                 });
                 if recording {
-                    send(&mut writer, &Push::Level { rms: 0.2, dbfs: -14.0 }).await?;
+                    send(&mut writer, &Push::Level { rms: 0.2, dbfs: -14.0, bands: [0.7, 0.45, 0.6, 0.35, 0.5] }).await?;
                 }
             }
         }

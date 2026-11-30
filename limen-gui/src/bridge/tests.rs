@@ -178,6 +178,57 @@ async fn termination_removes_a_stale_socket_after_process_exit() {
 }
 
 #[test]
+fn a_level_reaches_the_window_with_the_voice_s_bands() {
+    use limen_core::{Level, Paths};
+    use std::io::{BufRead, Write};
+
+    let root = std::env::temp_dir().join(format!("limen-bridge-level-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let paths = Paths {
+        config_file: root.join("config.toml"),
+        socket: root.join("limen.sock"),
+        log_file: root.join("daemon.log"),
+        cache_dir: root.join("cache"),
+    };
+    let listener = std::os::unix::net::UnixListener::bind(&paths.socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = String::new();
+        std::io::BufReader::new(&mut stream)
+            .read_line(&mut request)
+            .unwrap();
+        stream
+            .write_all(b"{\"type\":\"hello\",\"protocol\":1,\"daemon_version\":\"test\"}\n")
+            .unwrap();
+        stream
+            .write_all(
+                b"{\"type\":\"level\",\"rms\":0.1,\"dbfs\":-20.0,\"bands\":[0.5,0.25,0,0,1]}\n",
+            )
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+    });
+    let (_commands, mut events, bridge) =
+        super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
+    let level = std::iter::from_fn(|| events.blocking_recv()).find_map(|event| match event {
+        super::BridgeEvent::Msg(crate::model::Msg::Level(level)) => Some(level),
+        _ => None,
+    });
+
+    bridge.stop();
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        level,
+        Some(Level {
+            rms: 0.1,
+            dbfs: -20.0,
+            bands: [0.5, 0.25, 0., 0., 1.],
+        })
+    );
+}
+
+#[test]
 fn stop_ends_the_bridge_while_another_sender_is_alive() {
     use limen_core::Paths;
     use std::io::{BufRead, Write};

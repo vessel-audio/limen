@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 77.5 130 130" width="130" height="130">
+  <!-- the Limen mark's doorway alone, for the title bar to draw its line of
+       voice inside: see mark.svg -->
+  <path d="M150 200 V120 a35 35 0 0 1 70 0 V200" fill="none" stroke="#000" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

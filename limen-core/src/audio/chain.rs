@@ -7,7 +7,7 @@ use std::sync::Arc;
 use plugin_graph::{CompiledGraph, Failure, GraphConfig, Resampler};
 use tokio::sync::{mpsc, watch};
 
-use super::{Level, SAMPLE_RATE};
+use super::{Level, Meter, SAMPLE_RATE};
 
 /// The rate the graph runs at, which an editor draws an equalizer's curve
 /// for.
@@ -148,11 +148,12 @@ pub(crate) fn run_worker(
     tx: mpsc::Sender<Vec<i16>>,
     level: watch::Sender<Level>,
 ) {
-    let send = |pcm: Vec<i16>| {
+    let mut meter = Meter::default();
+    let mut send = |pcm: Vec<i16>| {
         if pcm.is_empty() {
             return;
         }
-        level.send_replace(Level::from_s16(&pcm));
+        level.send_replace(meter.measure(&pcm));
         // A lagging consumer must not stall the microphone: drop the chunk.
         if tx.try_send(pcm).is_err() {
             tracing::warn!("pcm channel full or closed, dropping a chunk");

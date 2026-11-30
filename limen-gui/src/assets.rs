@@ -1,5 +1,5 @@
-//! Assets the window loads: the component icon catalog, Limen's own mark,
-//! and the providers' logos, from lobe-icons (MIT, see
+//! Assets the window loads: the component icon catalog, Limen's own mark and
+//! its doorway alone, and the providers' logos, from lobe-icons (MIT, see
 //! `assets/logos/LICENSE`).
 
 use std::borrow::Cow;
@@ -8,6 +8,9 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 /// The asset path of the Limen mark, drawn like any icon in the text color.
 pub const MARK: &str = "limen/mark.svg";
+/// The mark's doorway without its line of voice, which the title bar draws
+/// moving (`crate::mark`).
+pub const DOORWAY: &str = "limen/doorway.svg";
 
 /// The providers' logos, by asset path.
 const LOGOS: [(&str, &[u8]); 17] = [
@@ -87,6 +90,7 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         match path {
             MARK => Ok(Some(Cow::Borrowed(include_bytes!("../assets/mark.svg")))),
+            DOORWAY => Ok(Some(Cow::Borrowed(include_bytes!("../assets/doorway.svg")))),
             other => match LOGOS.iter().find(|(logo, _)| *logo == other) {
                 Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
                 None => gpui_kit::assets::AllAssets.load(other),
@@ -99,7 +103,8 @@ impl AssetSource for Assets {
             listed
                 .into_iter()
                 .chain(
-                    std::iter::once(MARK)
+                    [MARK, DOORWAY]
+                        .into_iter()
                         .chain(LOGOS.map(|(logo, _)| logo))
                         .filter(|own| own.starts_with(path))
                         .map(SharedString::from),
@@ -113,7 +118,7 @@ impl AssetSource for Assets {
 mod tests {
     use gpui_kit::AssetSource;
 
-    use super::{Assets, LOGOS, MARK};
+    use super::{Assets, DOORWAY, LOGOS, MARK};
 
     #[test]
     fn limen_s_own_assets_are_listed_where_they_load() {
@@ -124,8 +129,12 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             (listed.len(), loaded.iter().all(|loads| *loads)),
-            (1 + LOGOS.len(), true)
+            (2 + LOGOS.len(), true)
         );
-        assert!(listed.contains(&gpui_kit::SharedString::from(MARK)));
+        assert!(
+            [MARK, DOORWAY]
+                .iter()
+                .all(|own| listed.contains(&gpui_kit::SharedString::from(*own)))
+        );
     }
 }

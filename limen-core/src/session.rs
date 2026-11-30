@@ -669,6 +669,7 @@ mod tests {
         active.level.send_replace(Level {
             rms: 0.5,
             dbfs: -6.0,
+            ..Level::SILENCE
         });
 
         active.reap_capture().await;
@@ -686,6 +687,7 @@ mod tests {
         active.level.send_replace(Level {
             rms: 0.5,
             dbfs: -6.0,
+            ..Level::SILENCE
         });
 
         drop(active);
@@ -699,6 +701,7 @@ mod tests {
         let (level, levels) = watch::channel(Level {
             rms: 0.5,
             dbfs: -6.0,
+            ..Level::SILENCE
         });
         let mut active = Active {
             sink: Box::new(FailingSink),

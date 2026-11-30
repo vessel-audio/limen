@@ -9,6 +9,7 @@ mod bridge;
 mod chrome;
 mod instance;
 mod locale;
+mod mark;
 #[cfg(target_os = "macos")]
 mod menu_bar;
 mod model;
