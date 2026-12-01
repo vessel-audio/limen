@@ -30,7 +30,7 @@ serde_json.workspace = true
 atspi = { version = "0.30", default-features = false, features = ["proxies"] }
 parametric-eq.workspace = true
 plugin-graph.workspace = true
-x11rb = { version = "0.13", features = ["xtest"] }
+x11rb = { version = "0.14", features = ["xtest"] }
 zbus = { version = "5.5", default-features = false, features = [
   "async-io",
   "blocking-api",
