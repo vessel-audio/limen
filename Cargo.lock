@@ -8515,9 +8515,9 @@ dependencies = [
 
 [[package]]
 name = "vst-audio"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49fa190f2031bca36d829d631295fdf1773b6f3e49acc8b8c0b7854a717e82a4"
+checksum = "54db4cc1f1858a5171b3faf7fb6cdd74bb7e8b0f704febc8356f5adedd447fdc"
 dependencies = [
  "rtrb",
  "thiserror 2.0.21",
@@ -8528,9 +8528,9 @@ dependencies = [
 
 [[package]]
 name = "vst-audio-protocol"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ef73ceb6250a6fcce4d6b07b6358a2bce238f4c05b0f2842fd66df43a13ae3d"
+checksum = "23e184a5016e3997aa13dd95a1782d43a2c6d49bb5f9ddaaae0c39fbfb0f0df9"
 dependencies = [
  "thiserror 2.0.21",
  "vst-audio-ring",
@@ -8539,15 +8539,15 @@ dependencies = [
 
 [[package]]
 name = "vst-audio-ring"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e02dc2018e55287e0a91dcff13f3208b2356a5621937bc0cc3a9e5876fe0048"
+checksum = "416156f58e1eb6a4fda24595ddb93f9fa214441a7e98daf39c7fa3e90aa7f5ab"
 
 [[package]]
 name = "vst-audio-transport-sys"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aff45aeb749ef5db20ea9e273819e61dbd08d56ed329fcda8a2aa7180fcf5ad8"
+checksum = "8ca51a0747ef9127057456f18765740d3199bad4460753a02556c78d31460431"
 dependencies = [
  "libc",
  "tempfile",
@@ -8558,9 +8558,9 @@ dependencies = [
 
 [[package]]
 name = "vst-audio-worker-runtime"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4520f37fcf729ff3d8955098fa793bbe96e269263810f9650a87290b92148f9b"
+checksum = "91d266324aca0577ee8ebd491770e1ddf149f91b1a50ede3337d00769135513e"
 dependencies = [
  "clap",
  "thiserror 2.0.21",
@@ -8572,7 +8572,9 @@ dependencies = [
 
 [[package]]
 name = "vst-audio-worker-sys"
-version = "0.13.0"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e6291c1837c24b0c5ef9b5c55138c57c38e5d25bd9421fdd69f7fcb216d4878"
 dependencies = [
  "crossbeam-queue",
  "libc",
