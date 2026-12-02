@@ -51,7 +51,7 @@ rig-reqwest = { version = "=0.46.0", default-features = false, features = [
   "rustls",
 ] }
 # Pinned exactly for the same reason: only limen-genai names it.
-genai = { version = "=0.7.3", default-features = false, features = [
+genai = { version = "=0.7.6", default-features = false, features = [
   "rustls-tls",
 ] }
 serde = { version = "1", features = ["derive"] }
