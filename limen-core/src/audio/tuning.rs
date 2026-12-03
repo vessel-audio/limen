@@ -144,4 +144,24 @@ mod tests {
         let next = chunks.next().map(|chunk| level(take.feed(chunk)));
         assert_eq!((flat, next), (Some(0.), Some(12.)));
     }
+
+    #[test]
+    fn a_refused_save_puts_a_running_takes_equalizers_back_as_saved() {
+        let paths = scratch("chains-refused-tuning");
+        let chains = registry(paths.clone());
+        save_rack(&paths, &equalized(3.)).unwrap();
+        let mut tuning = chains.tuning(&equalized(3.));
+        // A drag retunes it on the way to a rack that is then refused.
+        chains.tune(2, bell(9.)).unwrap();
+        let mut repeated = equalized(9.);
+        repeated.steps.extend(equalized(9.).steps);
+        let refused = chains.set_graph(repeated).err();
+        assert_eq!(
+            (refused, tuning.borrow_and_update().clone()),
+            (
+                Some(RackError::DuplicateStep(2).to_string()),
+                HashMap::from([(2, bell(3.))])
+            )
+        );
+    }
 }
