@@ -4,6 +4,11 @@
 //! whatever the drag moved to meanwhile is sent next, and the bands it ends
 //! at are sent last.
 //!
+//! The window hands the bands over through [`Retunes`], which keeps only the
+//! latest, rather than through the bridge's queue of commands: a drag moves
+//! many times a second, and would fill that queue while the bridge waits on
+//! something slow, until the save where it ends was dropped.
+//!
 //! A save also sets the take's bands, so a retune from before a save must
 //! never reach the daemon after it: that would put back bands the save
 //! replaced, or, with the equalizer switched off, filter again what is
@@ -22,16 +27,39 @@ use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 
 /// The bands an equalizer is dragged to.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Tune {
-    pub(super) node: NodeId,
-    pub(super) bands: Vec<Band>,
+pub struct Tune {
+    pub node: NodeId,
+    pub bands: Vec<Band>,
+}
+
+/// Where the window puts the bands an equalizer is dragged to, for the
+/// bridge to send to a running take: only the latest is kept.
+#[derive(Clone)]
+pub struct Retunes(watch::Sender<Option<Tune>>);
+
+impl Retunes {
+    /// Retune the equalizer `node` of a running take to `bands`, in place of
+    /// any bands not sent yet.
+    pub fn tune(&self, node: NodeId, bands: Vec<Band>) {
+        let Retunes(latest) = self;
+        latest.send_replace(Some(Tune { node, bands }));
+    }
+}
+
+#[cfg(test)]
+impl Retunes {
+    /// Retunes no bridge sends, and what reads the latest of them.
+    pub(crate) fn watched() -> (Self, watch::Receiver<Option<Tune>>) {
+        let (latest, tunes) = watch::channel(None);
+        (Self(latest), tunes)
+    }
 }
 
 /// How soon after one retune the next is sent: about thirty a second, which
 /// the ear takes for a sweep.
 const INTERVAL: Duration = Duration::from_millis(30);
 
-/// Where the bridge hands retunes, and what a save holds them off with.
+/// What a save holds retunes off with.
 #[derive(Clone)]
 pub(super) struct Tuner {
     /// The bands waiting to be sent, if any.
@@ -41,24 +69,19 @@ pub(super) struct Tuner {
 }
 
 impl Tuner {
-    /// A tuner for the daemon at `paths`, and what sends its retunes, to run
-    /// until the tuner is gone.
-    pub(super) fn new(paths: Paths) -> (Self, impl Future<Output = ()>) {
+    /// A tuner for the daemon at `paths`, where the window puts its
+    /// retunes, and what sends them, to run until both are gone.
+    pub(super) fn new(paths: Paths) -> (Self, Retunes, impl Future<Output = ()>) {
         let (latest, tunes) = watch::channel(None);
         let sending = Arc::new(Mutex::new(()));
         (
             Self {
-                latest,
+                latest: latest.clone(),
                 sending: sending.clone(),
             },
+            Retunes(latest),
             follow(paths, tunes, sending),
         )
-    }
-
-    /// Send `tune` once what is being sent is answered, in place of any
-    /// waiting.
-    pub(super) fn tune(&self, tune: Tune) {
-        self.latest.send_replace(Some(tune));
     }
 
     /// Make way for a save: drop the retune waiting, and wait for the one
@@ -107,20 +130,17 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{INTERVAL, Tune, Tuner};
+    use super::{INTERVAL, Tuner};
 
-    /// Equalizer 2 as one bell at `gain_db`.
-    fn tune(gain_db: f32) -> Tune {
-        Tune {
-            node: 2,
-            bands: vec![Band {
-                shape: Shape::Bell,
-                frequency: 1_000.,
-                gain_db,
-                q: 1.4,
-                enabled: true,
-            }],
-        }
+    /// One bell at `gain_db`.
+    fn bell(gain_db: f32) -> Vec<Band> {
+        vec![Band {
+            shape: Shape::Bell,
+            frequency: 1_000.,
+            gain_db,
+            q: 1.4,
+            enabled: true,
+        }]
     }
 
     /// A daemon at paths of its own, `name`d, that answers each retune of
@@ -169,10 +189,10 @@ mod tests {
             Duration::ZERO,
             Arc::new(Mutex::new(Vec::new())),
         );
-        let (tuner, following) = Tuner::new(paths.clone());
+        let (_tuner, retunes, following) = Tuner::new(paths.clone());
         let following = tokio::spawn(following);
         for gain in [1., 2., 3.] {
-            tuner.tune(tune(gain));
+            retunes.tune(2, bell(gain));
             tokio::task::yield_now().await;
         }
         let mut gains = Vec::new();
@@ -193,12 +213,12 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let (paths, mut heard, serving) =
             daemon("tune-hush", Duration::from_millis(100), log.clone());
-        let (tuner, following) = Tuner::new(paths.clone());
+        let (tuner, retunes, following) = Tuner::new(paths.clone());
         let following = tokio::spawn(following);
-        tuner.tune(tune(1.));
+        retunes.tune(2, bell(1.));
         // The first is being sent, slowly answered, and the second waits.
         heard.recv().await.unwrap();
-        tuner.tune(tune(2.));
+        retunes.tune(2, bell(2.));
         let hushed = tuner.hush().await;
         log.lock().unwrap().push("saved".to_string());
         drop(hushed);

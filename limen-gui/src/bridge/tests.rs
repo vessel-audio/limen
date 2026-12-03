@@ -208,7 +208,7 @@ fn what_the_equalizers_hear_is_asked_for_and_reaches_the_window() {
         std::thread::sleep(Duration::from_millis(50));
         request
     });
-    let (_commands, mut events, bridge) =
+    let (_commands, _retunes, mut events, bridge) =
         super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
     let spectra = std::iter::from_fn(|| events.blocking_recv()).find_map(|event| match event {
         super::BridgeEvent::Msg(crate::model::Msg::Spectra(spectra)) => Some(spectra),
@@ -261,7 +261,7 @@ fn a_level_reaches_the_window_with_the_voice_s_bands() {
             .unwrap();
         std::thread::sleep(Duration::from_millis(50));
     });
-    let (_commands, mut events, bridge) =
+    let (_commands, _retunes, mut events, bridge) =
         super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
     let level = std::iter::from_fn(|| events.blocking_recv()).find_map(|event| match event {
         super::BridgeEvent::Msg(crate::model::Msg::Level(level)) => Some(level),
@@ -308,7 +308,7 @@ fn stop_ends_the_bridge_while_another_sender_is_alive() {
             .unwrap();
         std::thread::sleep(Duration::from_millis(50));
     });
-    let (commands, mut events, bridge) =
+    let (commands, _retunes, mut events, bridge) =
         super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
     let retained = commands.clone();
     assert!(matches!(
@@ -398,7 +398,7 @@ fn hello_protocol_mismatch_offers_termination_without_keeping_the_stream() {
             .unwrap();
         std::thread::sleep(Duration::from_millis(50));
     });
-    let (_commands, mut events, bridge) =
+    let (_commands, _retunes, mut events, bridge) =
         super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
     let first = events.blocking_recv();
     bridge.stop();
@@ -479,7 +479,7 @@ fn stop_returns_while_the_event_queue_is_full() {
         // Hold the connection until the bridge drops it.
         let _ = stream.read(&mut [0; 1]);
     });
-    let (_commands, _events, bridge) =
+    let (_commands, _retunes, _events, bridge) =
         super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
     std::thread::sleep(Duration::from_millis(200));
 

@@ -97,6 +97,7 @@ fn an_eq_that_is_off_is_not_retuned_as_its_band_is_dragged_but_is_saved_where_it
         curve.top() + curve.size.height * 0.25,
     );
     let held = ui.drag_by_hand(from, to);
+    let tuned = ui.tuned();
     let mut moved = starting_bands();
     moved[1] = Band {
         frequency: 632.,
@@ -104,7 +105,10 @@ fn an_eq_that_is_off_is_not_retuned_as_its_band_is_dragged_but_is_saved_where_it
         ..moved[1]
     };
     let (_, saved) = saved(ui.sent());
-    assert_eq!((held, saved), (Vec::new(), rack(vec![off(moved)])));
+    assert_eq!(
+        (held, tuned, saved),
+        (Vec::new(), None, rack(vec![off(moved)]))
+    );
 }
 
 #[gpui_kit::test]
