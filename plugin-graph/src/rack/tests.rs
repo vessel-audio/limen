@@ -634,18 +634,15 @@ fn tone_at(frequency: f32) -> Vec<f32> {
 }
 
 #[test]
-fn a_running_equalizer_is_retuned_between_blocks() {
+fn a_running_equalizer_retuned_between_blocks_settles_to_a_graph_built_with_its_new_bands() {
     let tone = tone_at(1_000.);
-    let out = tuned_halfway(&mut equalized(bell(0.)), &tone, 480, |graph| {
+    let retuned = tuned_halfway(&mut equalized(bell(0.)), &tone, 480, |graph| {
         graph.tune(3, &bell(12.))
     });
-    let rms = |samples: &[f32]| {
-        (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
-    };
-    // Measured over the last quarter, once the filter has settled.
+    let built = tuned_halfway(&mut equalized(bell(12.)), &tone, 480, |_| {});
+    // Over the last quarter, once the bell that started to act has settled.
     let quarter = tone.len() * 3 / 4;
-    let measured = 20. * (rms(&out[quarter..]) / rms(&tone[quarter..])).log10();
-    assert!((measured - 12.).abs() < 0.05, "measured {measured} dB");
+    assert!(close(&retuned[quarter..], &built[quarter..]));
 }
 
 #[test]

@@ -183,7 +183,8 @@ impl Drop for PluginChains {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     use parametric_eq::starting_bands;
@@ -193,6 +194,17 @@ mod tests {
     use super::super::plugins::tests::{registry, scratch};
     use super::CANCELLED;
     use crate::config::save_rack;
+
+    /// A rack of one flat equalizer, 2.
+    fn flat() -> Rack {
+        Rack {
+            steps: vec![Step::Eq {
+                id: 2,
+                name: None,
+                bands: starting_bands(),
+            }],
+        }
+    }
 
     /// A queue of `samples` in 100 ms chunks, closed, as a finished test
     /// leaves it.
@@ -208,14 +220,7 @@ mod tests {
     fn a_test_runs_through_the_graph_as_it_is_recorded_and_comes_out_as_long_as_it_went_in() {
         let paths = scratch("chains-test-live");
         let chains = registry(paths.clone());
-        let flat = Rack {
-            steps: vec![Step::Eq {
-                id: 2,
-                name: None,
-                bands: starting_bands(),
-            }],
-        };
-        save_rack(&paths, &flat).unwrap();
+        save_rack(&paths, &flat()).unwrap();
         let samples = (0..48_000 + 1_234)
             .map(|frame| (frame as f32 * 0.05).sin() * 0.3)
             .collect::<Vec<_>>();
@@ -232,6 +237,54 @@ mod tests {
                 empty.unwrap()
             ),
             (Some(to_speech(&samples)), Err(CANCELLED.to_string()), None)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_running_test_shows_what_its_equalizer_hears_and_lets_go_once_it_ends_or_is_cancelled()
+     {
+        let paths = scratch("chains-test-heard");
+        let chains = registry(paths.clone());
+        save_rack(&paths, &flat()).unwrap();
+        let mut heard = chains.spectra();
+        let chunk = (0..4_800)
+            .map(|frame| (frame as f32 * 0.05).sin() * 0.3)
+            .collect::<Vec<_>>();
+        // A test the microphone finishes, by closing the queue.
+        let (feed, work) = mpsc::channel();
+        let running = tokio::task::spawn_blocking({
+            let chains = chains.clone();
+            move || chains.run_test(&work, &AtomicBool::new(false))
+        });
+        feed.send(chunk.clone()).unwrap();
+        let during = heard
+            .wait_for(|eqs| !eqs.is_empty())
+            .await
+            .unwrap()
+            .iter()
+            .map(|spectrum| spectrum.node)
+            .collect::<Vec<_>>();
+        drop(feed);
+        let ended = running.await.unwrap().is_ok();
+        let after_end = heard.borrow().clone();
+        // A test a dictation cancels, with the queue still open: the graph
+        // lets go at its next chunk.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (feed, work) = mpsc::channel();
+        let running = tokio::task::spawn_blocking({
+            let (chains, cancel) = (chains.clone(), cancel.clone());
+            move || chains.run_test(&work, &cancel)
+        });
+        feed.send(chunk.clone()).unwrap();
+        heard.wait_for(|eqs| !eqs.is_empty()).await.unwrap();
+        cancel.store(true, Ordering::Relaxed);
+        feed.send(chunk).unwrap();
+        let cancelled = running.await.unwrap().map_err(|error| error.to_string());
+        let after_cancel = heard.borrow().clone();
+        drop(feed);
+        assert_eq!(
+            (during, ended, after_end, cancelled, after_cancel),
+            (vec![2], true, vec![], Err(CANCELLED.to_string()), vec![])
         );
     }
 }

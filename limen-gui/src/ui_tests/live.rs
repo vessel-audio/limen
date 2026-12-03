@@ -26,6 +26,18 @@ fn hearing(ui: &mut Ui, nodes: &[u32]) {
     ui.receive(BridgeEvent::Msg(Msg::Spectra(spectra)));
 }
 
+/// Whether the spectrum shows behind equalizer 2's curve before anything is
+/// heard, then once only equalizer 3 is, once 2 is too, and once the take is
+/// over.
+fn shown_as_takes_run(ui: &mut Ui) -> [bool; 4] {
+    let before = ui.try_find("eq-2-spectrum").is_some();
+    let shown = |ui: &mut Ui, nodes: &[u32]| {
+        hearing(ui, nodes);
+        ui.try_find("eq-2-spectrum").is_some()
+    };
+    [before, shown(ui, &[3]), shown(ui, &[3, 2]), shown(ui, &[])]
+}
+
 #[gpui_kit::test]
 fn what_an_equalizer_hears_shows_behind_its_curve_in_its_panel_while_a_take_runs_it(
     cx: &mut TestAppContext,
@@ -38,33 +50,14 @@ fn what_an_equalizer_hears_shows_behind_its_curve_in_its_panel_while_a_take_runs
     );
     ui.click("edit-here-2");
     presets_read(&mut ui, vec![]);
-    let shown = |ui: &mut Ui, nodes: &[u32]| {
-        hearing(ui, nodes);
-        ui.try_find("eq-2-spectrum").is_some()
-    };
-    let (before, another, its_own, over) = (
-        ui.try_find("eq-2-spectrum").is_some(),
-        shown(&mut ui, &[3]),
-        shown(&mut ui, &[3, 2]),
-        shown(&mut ui, &[]),
-    );
-    assert_eq!(
-        (before, another, its_own, over),
-        (false, false, true, false)
-    );
+    assert_eq!(shown_as_takes_run(&mut ui), [false, false, true, false]);
 }
 
 #[gpui_kit::test]
 fn what_an_equalizer_hears_shows_behind_its_curve_in_its_window_too(cx: &mut TestAppContext) {
     let mut ui = Ui::connected(cx, Daemon::default());
     editing(&mut ui);
-    hearing(&mut ui, &[2]);
-    let shown = ui.try_find("eq-2-spectrum").is_some();
-    hearing(&mut ui, &[]);
-    assert_eq!(
-        (shown, ui.try_find("eq-2-spectrum").is_some()),
-        (true, false)
-    );
+    assert_eq!(shown_as_takes_run(&mut ui), [false, false, true, false]);
 }
 
 #[gpui_kit::test]
