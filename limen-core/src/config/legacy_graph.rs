@@ -70,6 +70,7 @@ pub(super) fn rack_of(graph: &GraphSpec) -> Option<Rack> {
                 NodeKind::Eq { bands } => Step::Eq {
                     id: next,
                     name: None,
+                    enabled: true,
                     bands: bands.clone(),
                 },
                 NodeKind::Input | NodeKind::Output => return None,

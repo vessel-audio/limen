@@ -21,6 +21,7 @@ pub(super) fn eq(id: u32, bands: Vec<Band>) -> Step {
     Step::Eq {
         id,
         name: None,
+        enabled: true,
         bands,
     }
 }
@@ -548,6 +549,7 @@ fn a_plugin_an_eq_and_a_gain_renamed_from_their_wrench_go_by_their_new_names(
     let named = Step::Eq {
         id: 3,
         name: Some("Air".to_string()),
+        enabled: true,
         bands: starting_bands(),
     };
     // Only its name changes; it is the same plugin, at the same path.
@@ -613,6 +615,7 @@ fn a_double_click_on_a_cards_name_renames_it_rather_than_opening_it(cx: &mut Tes
     let named = Step::Eq {
         id: 3,
         name: Some("Air".to_string()),
+        enabled: true,
         bands: starting_bands(),
     };
     let comp = match plugin(2, "Comp") {

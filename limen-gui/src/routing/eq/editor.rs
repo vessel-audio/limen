@@ -10,10 +10,10 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Selectable, Sizable, StyledExt};
 use gpui_kit::*;
 use parametric_eq::{Band, Shape};
-use plugin_graph::StepId;
+use plugin_graph::{Step, StepId};
 
 use super::analyzer::analyzer;
-use super::curve::{editor_curve, shown_bands};
+use super::curve::{Power, editor_curve, shown_bands};
 use super::presets::toolbar;
 use crate::a11y;
 use crate::app::AppView;
@@ -56,8 +56,19 @@ pub(super) fn editor(
     let saved = view.routing.bands(id)?.to_vec();
     let bands = shown_bands(view, id, &saved, cx);
     let picked = view.routing.band_of(id).min(bands.len().saturating_sub(1));
-    let spectrum = analyzer(view, id, &bands, cx);
-    let curve = editor_curve(id, &bands, picked, spectrum, cx);
+    // Switched off, it makes of what it hears nothing but that.
+    let (power, applied) = match view.routing.rack.as_ref().and_then(|rack| rack.step(id)) {
+        Some(Step::Eq { enabled: false, .. }) => (Power::Off, Vec::new()),
+        Some(
+            Step::Eq { enabled: true, .. }
+            | Step::Plugin { .. }
+            | Step::Gain { .. }
+            | Step::Parallel { .. },
+        )
+        | None => (Power::On, bands.clone()),
+    };
+    let spectrum = analyzer(view, id, &applied, cx);
+    let curve = editor_curve(id, &bands, picked, power, spectrum, cx);
     let band = bands
         .get(picked)
         .map(|band| controls(view, id, (picked, bands.len()), band, cx));

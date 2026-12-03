@@ -42,8 +42,8 @@ pub fn the_mark_while_recording() -> Result<()> {
 }
 
 /// A plugin keyed by the microphone, a gain renamed, a parallel group with a
-/// plugin and an equalizer, a plugin switched off whose name is too long for
-/// its card, and an equalizer renamed, its bands raised and cut.
+/// plugin and an equalizer switched off, a plugin switched off whose name is
+/// too long for its card, and an equalizer renamed, its bands raised and cut.
 fn gallery() -> Rack {
     let plugin = |name: &str| PluginRef {
         path: format!("/plugins/{name}.vst3"),
@@ -79,6 +79,7 @@ fn gallery() -> Rack {
                     Branch::of(vec![Step::Eq {
                         id: 6,
                         name: None,
+                        enabled: false,
                         bands: starting_bands(),
                     }]),
                 ],
@@ -93,6 +94,7 @@ fn gallery() -> Rack {
             Step::Eq {
                 id: 8,
                 name: Some("Air".to_string()),
+                enabled: true,
                 bands: shaped,
             },
         ],

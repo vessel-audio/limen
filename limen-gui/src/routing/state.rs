@@ -372,12 +372,13 @@ impl RoutingState {
         })
     }
 
-    /// Turn a plugin on or off; off passes its signal through.
+    /// Turn a plugin or an equalizer on or off; off passes its signal
+    /// through.
     pub fn toggle_enabled(&mut self, id: StepId) -> Option<AudioRequest> {
-        self.edit_step(id, |step| {
-            if let Step::Plugin { plugin, .. } = step {
-                plugin.enabled = !plugin.enabled;
-            }
+        self.edit_step(id, |step| match step {
+            Step::Plugin { plugin, .. } => plugin.enabled = !plugin.enabled,
+            Step::Eq { enabled, .. } => *enabled = !*enabled,
+            Step::Gain { .. } | Step::Parallel { .. } => {}
         })
     }
 

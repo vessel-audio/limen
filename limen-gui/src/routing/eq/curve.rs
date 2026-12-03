@@ -28,6 +28,15 @@ const NAMED: [(f32, &str); 3] = [(100., "100"), (1_000., "1k"), (10_000., "10k")
 /// The gains a line is drawn at in the editor, either side of 0 dB.
 const STEPS: [f32; 3] = [6., 12., 18.];
 
+/// Whether an equalizer is switched on. Off, it changes nothing that is
+/// heard, and its curve is drawn faded, its bands kept for when it is on
+/// again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Power {
+    On,
+    Off,
+}
+
 /// How large the curve is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::routing) enum Look {
@@ -178,9 +187,10 @@ impl Render for Held {
 struct Pulled(StepId, usize);
 
 /// The editor's curve of the equalizer `id`, as tall as its window leaves
-/// room for, over `spectrum`, what the equalizer hears while a take runs it,
-/// with a point for each of `bands` (as its sliders have them), the picked
-/// one, `picked`, in the coral of a selection. Pressing a point picks its
+/// room for, faded when its `power` is off, over `spectrum`, what the
+/// equalizer hears while a take runs it, with a point for each of `bands` (as
+/// its sliders have them), the picked one, `picked`, in the coral of a
+/// selection. Pressing a point picks its
 /// band; dragging it moves the band's frequency, and its gain when it has
 /// one, which are saved once, where it is let go, with the band turned on if
 /// it was off.
@@ -188,6 +198,7 @@ pub(super) fn editor_curve<Heard: IntoElement>(
     id: StepId,
     bands: &[Band],
     picked: usize,
+    power: Power,
     spectrum: Option<Heard>,
     cx: &mut Context<AppView>,
 ) -> impl IntoElement + use<Heard> {
@@ -237,7 +248,16 @@ pub(super) fn editor_curve<Heard: IntoElement>(
         .rounded_lg()
         .bg(plot)
         .children(spectrum)
-        .child(response(bands.to_vec(), Look::Editor, cx))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .opacity(match power {
+                    Power::On => 1.,
+                    Power::Off => 0.5,
+                })
+                .child(response(bands.to_vec(), Look::Editor, cx)),
+        )
         .children(names)
         .children(points)
         .on_drag_move(

@@ -99,12 +99,21 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
                     let request = match (this.routing.holds(level), level) {
                         (true, Level::Band(eq, ..)) => {
                             match this.routing.rack.as_ref().and_then(|rack| rack.step(eq)) {
-                                Some(Step::Eq { bands, .. }) => Some(AudioRequest::Tune {
+                                Some(Step::Eq {
+                                    bands,
+                                    enabled: true,
+                                    ..
+                                }) => Some(AudioRequest::Tune {
                                     node: eq,
                                     bands: shown_bands(this, eq, bands, cx),
                                 }),
+                                // Switched off, it is not heard, however its
+                                // bands are set.
                                 Some(
-                                    Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. },
+                                    Step::Eq { enabled: false, .. }
+                                    | Step::Plugin { .. }
+                                    | Step::Gain { .. }
+                                    | Step::Parallel { .. },
                                 )
                                 | None => None,
                             }

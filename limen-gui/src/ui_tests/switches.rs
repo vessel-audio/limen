@@ -1,0 +1,95 @@
+//! The on/off switch of a plugin and of an equalizer, in its card's corner
+//! between the wrench and the "×": switched off, either passes its signal
+//! on untouched, and an equalizer that is off is not retuned while its band
+//! is dragged.
+
+use gpui_kit::{TestAppContext, point, px};
+use parametric_eq::{Band, starting_bands};
+use plugin_graph::Step;
+
+use super::eq::{eq, presets_read};
+use super::routing::{from_menu, open_with, plugin, rack, save_answered, saved};
+use super::{Daemon, Ui};
+
+/// Equalizer 2, switched off, its bands `bands`.
+fn off(bands: Vec<Band>) -> Step {
+    Step::Eq {
+        id: 2,
+        name: None,
+        enabled: false,
+        bands,
+    }
+}
+
+#[gpui_kit::test]
+fn a_plugins_and_an_eqs_switch_sit_in_the_corner_between_the_wrench_and_the_remove_button(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(
+        &mut ui,
+        rack(vec![plugin(2, "Comp"), eq(3, starting_bands())]),
+        vec![],
+    );
+    let placed = |ui: &mut Ui, id: u32| {
+        let switch = ui.find(&format!("enabled-{id}")).bounds();
+        let wrench = ui.find(&format!("more-{id}")).bounds();
+        let remove = ui.find(&format!("remove-{id}")).bounds();
+        (
+            wrench.right() <= switch.left(),
+            switch.right() <= remove.left(),
+            remove.left() - switch.right() <= px(4.),
+            (switch.center().y - remove.center().y).abs() <= px(1.),
+        )
+    };
+    assert_eq!(
+        [placed(&mut ui, 2), placed(&mut ui, 3)],
+        [(true, true, true, true); 2]
+    );
+}
+
+#[gpui_kit::test]
+fn an_eqs_switch_and_its_wrenchs_enabled_turn_it_off_and_back_on(cx: &mut TestAppContext) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(&mut ui, rack(vec![eq(2, starting_bands())]), vec![]);
+    let shown_on = ui.find("enabled-2").checked();
+    ui.click("enabled-2");
+    let turned_off = save_answered(&mut ui);
+    let shown_off = ui.find("enabled-2").checked();
+    from_menu(&mut ui, 2, "menu-enabled");
+    assert_eq!(
+        (shown_on, turned_off, shown_off, save_answered(&mut ui)),
+        (
+            Some(true),
+            rack(vec![off(starting_bands())]),
+            Some(false),
+            rack(vec![eq(2, starting_bands())])
+        )
+    );
+}
+
+#[gpui_kit::test]
+fn an_eq_that_is_off_is_not_retuned_as_its_band_is_dragged_but_is_saved_where_it_is_let_go(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(&mut ui, rack(vec![off(starting_bands())]), vec![]);
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let curve = ui.find("eq-2-curve").bounds();
+    let from = ui.find("eq-2-point-1").bounds().center();
+    // Halfway along is 632 Hz; a quarter of the way down, +12 dB.
+    let to = point(
+        curve.left() + curve.size.width * 0.5,
+        curve.top() + curve.size.height * 0.25,
+    );
+    let held = ui.drag_by_hand(from, to);
+    let mut moved = starting_bands();
+    moved[1] = Band {
+        frequency: 632.,
+        gain_db: 12.,
+        ..moved[1]
+    };
+    let (_, saved) = saved(ui.sent());
+    assert_eq!((held, saved), (Vec::new(), rack(vec![off(moved)])));
+}

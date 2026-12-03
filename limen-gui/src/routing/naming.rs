@@ -179,6 +179,7 @@ mod tests {
                 Step::Eq {
                     id: 3,
                     name: eq.map(str::to_string),
+                    enabled: true,
                     bands: starting_bands(),
                 },
             ],

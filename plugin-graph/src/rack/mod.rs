@@ -46,11 +46,14 @@ pub enum Step {
         db: f32,
     },
     /// A mono equalizer, its bands in series, and the name it was given,
-    /// if any.
+    /// if any. Switched off, it passes its signal on untouched, its bands
+    /// kept for when it is switched on again.
     Eq {
         id: StepId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(default = "crate::spec::enabled")]
+        enabled: bool,
         bands: Vec<Band>,
     },
     /// Branches that each process the signal coming in, averaged back into
@@ -193,12 +196,21 @@ impl Rack {
             .collect()
     }
 
-    /// The equalizers, at any depth, by node id, with their bands.
+    /// The equalizers, at any depth, by node id, with the bands each applies:
+    /// none while it is switched off.
     pub fn equalizers(&self) -> Vec<(StepId, &[Band])> {
         self.all_steps()
             .into_iter()
             .filter_map(|step| match step {
-                Step::Eq { id, bands, .. } => Some((*id, bands.as_slice())),
+                Step::Eq {
+                    id, enabled, bands, ..
+                } => Some((
+                    *id,
+                    match enabled {
+                        true => bands.as_slice(),
+                        false => &[],
+                    },
+                )),
                 Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => None,
             })
             .collect()

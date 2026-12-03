@@ -54,7 +54,8 @@ pub enum Sidechain {
     On,
 }
 
-fn enabled() -> bool {
+/// What a plugin or an equalizer saved before it could be switched off is.
+pub(crate) fn enabled() -> bool {
     true
 }
 
