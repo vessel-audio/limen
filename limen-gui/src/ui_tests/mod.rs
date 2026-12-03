@@ -302,6 +302,27 @@ impl<'a> Ui<'a> {
         from: Point<Pixels>,
         to: Point<Pixels>,
     ) -> Vec<BridgeCommand> {
+        self.hold_and_drag(from, to);
+        let held = self.sent();
+        self.act(|window, cx| {
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        held
+    }
+
+    /// Press at one window position and drag to another, as
+    /// [`Self::drag_by_hand`] does, and keep the button down, as when it is
+    /// let go off the window and the release never comes.
+    pub(super) fn hold_and_drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
         let modifiers = Modifiers::default();
         self.act(|window, cx| {
             window.dispatch_event(
@@ -343,20 +364,6 @@ impl<'a> Ui<'a> {
                 );
             });
         });
-        let held = self.sent();
-        self.act(|window, cx| {
-            window.dispatch_event(
-                MouseUpEvent {
-                    button: MouseButton::Left,
-                    position: to,
-                    modifiers,
-                    click_count: 1,
-                }
-                .to_platform_input(),
-                cx,
-            );
-        });
-        held
     }
 
     /// Press a key, such as "tab" or "cmd-a", on the focused element, then

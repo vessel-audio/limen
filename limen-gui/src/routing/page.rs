@@ -13,6 +13,7 @@ use limen_core::Playback;
 use plugin_graph::{Step, StepId};
 
 use super::diagram::diagram;
+use super::setting::Level;
 use super::state::{Notice, TestState};
 use crate::a11y;
 use crate::app::{AppView, Page};
@@ -87,7 +88,10 @@ impl AppView {
 
 /// Called as the page is drawn: ask the daemon for the graph when the page is
 /// shown, keep the levels' sliders and the equalizers' windows with the rack,
-/// and let go of a recording that has played to its end.
+/// and let go of a recording that has played to its end. A band still held
+/// as the page is left, its release never seen, is let go unsaved, and a
+/// running take goes back to the bands the rack has, in place of any its
+/// drag left waiting to be sent.
 pub(crate) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
     let dictation = view.model.snapshot.as_ref().map(|snapshot| {
         (
@@ -98,8 +102,29 @@ pub(crate) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
             ),
         )
     });
+    let held = view
+        .routing
+        .pulling
+        .map(|(eq, _)| eq)
+        .or(match view.routing.turning {
+            Some(Level::Band(eq, ..)) => Some(eq),
+            Some(Level::Gain(_) | Level::Branch(..)) | None => None,
+        });
     let request = view.routing.follow(view.page == Page::Routing, dictation);
     view.send_audio(request);
+    let still_held = view.routing.pulling.is_some() || view.routing.turning.is_some();
+    let saved = held.filter(|_| !still_held).and_then(|eq| {
+        view.routing
+            .rack
+            .as_ref()?
+            .equalizers()
+            .into_iter()
+            .find(|(node, _)| *node == eq)
+            .map(|(_, bands)| (eq, bands.to_vec()))
+    });
+    if let Some((eq, bands)) = saved {
+        view.retunes.tune(eq, bands);
+    }
     super::level::follow(view, window, cx);
     super::eq::follow(view);
     if view
