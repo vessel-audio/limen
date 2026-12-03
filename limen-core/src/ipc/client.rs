@@ -106,6 +106,7 @@ mod tests {
     use tokio::net::UnixListener;
 
     use crate::config::Paths;
+    use crate::ipc::v1;
     use crate::ipc::wire::Push;
 
     use super::{MAX_PUSH_BYTES, read_push_line};
@@ -140,10 +141,12 @@ mod tests {
         assert_eq!(line, Some(vec![b'x'; MAX_PUSH_BYTES]));
     }
 
-    #[tokio::test]
-    async fn a_subscription_parses_hello_from_a_real_socket() {
+    /// Subscribe over a real socket, asking for `analysis`: the line the
+    /// daemon is sent, and the hello and the push after it, parsed, while
+    /// the client keeps its side of the connection open.
+    async fn subscribed(analysis: v1::Analysis) -> (String, Vec<Option<Push>>) {
         let socket = std::env::temp_dir().join(format!(
-            "limen-subscribe-client-{}.sock",
+            "limen-subscribe-client-{analysis:?}-{}.sock",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&socket);
@@ -155,10 +158,6 @@ mod tests {
                 .read_line(&mut request)
                 .await
                 .unwrap();
-            assert_eq!(
-                request,
-                "{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"on\"}\n"
-            );
             stream
                 .write_all(
                     format!("{}\n", serde_json::to_string(&Push::hello()).unwrap()).as_bytes(),
@@ -185,6 +184,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
+            request
         });
         let paths = Paths {
             config_file: socket.with_extension("toml"),
@@ -192,21 +192,41 @@ mod tests {
             log_file: socket.with_extension("log"),
             cache_dir: socket.with_extension("cache"),
         };
-        let mut subscription = super::subscribe(&paths, super::v1::Analysis::On)
-            .await
-            .unwrap();
-        assert!(matches!(
+        let mut subscription = super::subscribe(&paths, analysis).await.unwrap();
+        let pushes = vec![
             subscription.try_next().await.unwrap(),
-            Some(Push::Hello { protocol: 1, .. })
-        ));
-        assert_eq!(
             subscription.try_next().await.unwrap(),
+        ];
+        drop(subscription);
+        let request = server.await.unwrap();
+        std::fs::remove_file(socket).unwrap();
+        (request, pushes)
+    }
+
+    #[tokio::test]
+    async fn a_subscription_asks_for_what_the_equalizers_hear_only_when_told_and_parses_its_pushes()
+    {
+        let pushes = vec![
+            Some(Push::hello()),
             Some(Push::Error {
                 message: "still connected".to_string(),
-            })
+            }),
+        ];
+        assert_eq!(
+            (
+                subscribed(v1::Analysis::Off).await,
+                subscribed(v1::Analysis::On).await
+            ),
+            (
+                (
+                    "{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"off\"}\n".to_string(),
+                    pushes.clone()
+                ),
+                (
+                    "{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"on\"}\n".to_string(),
+                    pushes
+                )
+            )
         );
-        drop(subscription);
-        server.await.unwrap();
-        std::fs::remove_file(socket).unwrap();
     }
 }

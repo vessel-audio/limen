@@ -94,29 +94,35 @@ fn retuning_to_the_same_bands_halfway_goes_on_as_if_nothing_happened() {
 }
 
 #[test]
-fn a_retuned_equalizer_changes_a_tone_as_its_new_bands_say() {
+fn a_retuned_equalizer_settles_to_what_one_built_with_its_new_bands_does() {
+    // A bell made louder, a bell that starts to act, and a cut kept.
     let (before, after) = (
         [
-            band(Shape::Bell, 1_000., 0., 1.4),
+            band(Shape::Bell, 1_000., 6., 1.4),
+            band(Shape::Bell, 4_000., 0., 2.),
             band(Shape::LowCut, 80., 0., 0.71),
         ],
         [
             band(Shape::Bell, 1_000., 12., 1.4),
+            band(Shape::Bell, 4_000., -6., 2.),
             band(Shape::LowCut, 80., 0., 0.71),
         ],
     );
-    let tone = (0..RATE as usize)
-        .map(|frame| (2. * std::f32::consts::PI * 1_000. * frame as f32 / RATE).sin() * 0.25)
-        .collect::<Vec<_>>();
-    let (first, second) = tone.split_at(BLOCK * 20);
-    let mut equalizer = Equalizer::new(&before, RATE);
-    run(&mut equalizer, first);
-    equalizer.retune(&after, RATE);
-    let output = run(&mut equalizer, second);
-    // Measured over the second half, once the filters have settled.
-    let half = second.len() / 2;
-    let measured = 20. * (rms(&output[half..]) / rms(&second[half..])).log10();
-    assert!((measured - 12.).abs() < 0.05, "measured {measured:.3} dB");
+    let input = noise(RATE as usize);
+    let (first, second) = input.split_at(BLOCK * 20);
+    let mut retuned = Equalizer::new(&before, RATE);
+    let mut output = run(&mut retuned, first);
+    retuned.retune(&after, RATE);
+    output.extend(run(&mut retuned, second));
+    let fresh = run(&mut Equalizer::new(&after, RATE), &input);
+    // Over the last half, once what the old bands left has died away.
+    let half = input.len() / 2;
+    let apart = output[half..]
+        .iter()
+        .zip(&fresh[half..])
+        .map(|(retuned, fresh)| (retuned - fresh).abs())
+        .fold(0f32, f32::max);
+    assert!(apart < 1e-4, "{apart} apart");
 }
 
 #[test]

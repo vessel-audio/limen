@@ -56,6 +56,7 @@ mod tests {
     use plugin_graph::{Rack, RackError, Step};
 
     use super::super::plugins::tests::{registry, scratch};
+    use crate::config::save_rack;
 
     fn bell(gain_db: f32) -> Vec<Band> {
         vec![Band {
@@ -105,5 +106,41 @@ mod tests {
                 false
             )
         );
+    }
+
+    #[test]
+    fn a_take_built_from_the_saved_rack_is_louder_from_the_chunk_after_its_equalizer_is_tuned() {
+        let paths = scratch("chains-tuned-take");
+        let chains = registry(paths.clone());
+        save_rack(&paths, &equalized(0.)).unwrap();
+        let mut take = chains.build().expect("a chain");
+        let amplitude = 0.1;
+        let tone = (0..48_000)
+            .map(|frame| {
+                (std::f32::consts::TAU * 1_000. * frame as f32 / 48_000.).sin() * amplitude
+            })
+            .collect::<Vec<_>>();
+        let mut chunks = tone.chunks(4_800);
+        // A chunk's level in whole decibels against the tone's, over its
+        // second half, past what the resampler still holds of the last one.
+        let level = |pcm: Vec<i16>| {
+            let heard = &pcm[pcm.len() / 2..];
+            let rms = (heard
+                .iter()
+                .map(|sample| (f32::from(*sample) / 32_767.).powi(2))
+                .sum::<f32>()
+                / heard.len() as f32)
+                .sqrt();
+            (20. * (rms / (amplitude / std::f32::consts::SQRT_2)).log10()).round()
+        };
+        let flat = chunks
+            .by_ref()
+            .take(5)
+            .map(|chunk| take.feed(chunk))
+            .last()
+            .map(level);
+        chains.tune(2, bell(12.)).unwrap();
+        let next = chunks.next().map(|chunk| level(take.feed(chunk)));
+        assert_eq!((flat, next), (Some(0.), Some(12.)));
     }
 }
