@@ -1,7 +1,7 @@
-//! The on/off switch of a plugin and of an equalizer, in its card's corner
-//! between the wrench and the "×": switched off, either passes its signal
-//! on untouched, and an equalizer that is off is not retuned while its band
-//! is dragged.
+//! The on/off switch of a plugin and of an equalizer, at the end of the line
+//! under its card's name, under the "×": switched off, either passes its
+//! signal on untouched, and an equalizer that is off is not retuned while its
+//! band is dragged.
 
 use gpui_kit::{TestAppContext, point, px};
 use parametric_eq::{Band, starting_bands};
@@ -22,7 +22,7 @@ fn off(bands: Vec<Band>) -> Step {
 }
 
 #[gpui_kit::test]
-fn a_plugins_and_an_eqs_switch_sit_in_the_corner_between_the_wrench_and_the_remove_button(
+fn a_plugins_and_an_eqs_switch_sit_under_the_remove_button_at_the_end_of_the_second_line(
     cx: &mut TestAppContext,
 ) {
     let mut ui = Ui::connected(cx, Daemon::default());
@@ -33,13 +33,16 @@ fn a_plugins_and_an_eqs_switch_sit_in_the_corner_between_the_wrench_and_the_remo
     );
     let placed = |ui: &mut Ui, id: u32| {
         let switch = ui.find(&format!("enabled-{id}")).bounds();
-        let wrench = ui.find(&format!("more-{id}")).bounds();
         let remove = ui.find(&format!("remove-{id}")).bounds();
+        let card = ui.find(&format!("step-{id}")).bounds();
         (
-            wrench.right() <= switch.left(),
-            switch.right() <= remove.left(),
-            remove.left() - switch.right() <= px(4.),
-            (switch.center().y - remove.center().y).abs() <= px(1.),
+            // Below the "×", reaching under it,
+            switch.top() >= remove.bottom(),
+            switch.left() < remove.right() && remove.left() < switch.right(),
+            // clear of the "+" on the card's right edge,
+            card.right() - switch.right() >= px(12.),
+            // and within the card.
+            switch.bottom() <= card.bottom(),
         )
     };
     assert_eq!(
