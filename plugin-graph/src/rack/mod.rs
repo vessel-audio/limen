@@ -193,6 +193,17 @@ impl Rack {
             .collect()
     }
 
+    /// The equalizers, at any depth, by node id, with their bands.
+    pub fn equalizers(&self) -> Vec<(StepId, &[Band])> {
+        self.all_steps()
+            .into_iter()
+            .filter_map(|step| match step {
+                Step::Eq { id, bands, .. } => Some((*id, bands.as_slice())),
+                Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => None,
+            })
+            .collect()
+    }
+
     /// The step with this id.
     pub fn step(&self, id: StepId) -> Option<&Step> {
         self.all_steps().into_iter().find(|step| step.id() == id)

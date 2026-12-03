@@ -30,7 +30,10 @@ pub struct ProcessError(pub String);
 /// its graph is compiled with, must not allocate or wait unboundedly inside
 /// `process`, and returns an error when it cannot produce a block, after
 /// which the graph passes the main input through for it from then on.
-pub trait Processor: Send {
+///
+/// It is `Any` so that the graph can find its own built-in processors among
+/// the nodes, such as an equalizer to retune while it runs.
+pub trait Processor: Send + std::any::Any {
     /// The channels this processor has. Constant for its lifetime.
     fn layout(&self) -> PortLayout;
 

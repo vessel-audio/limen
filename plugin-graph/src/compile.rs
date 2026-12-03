@@ -356,6 +356,21 @@ impl CompiledGraph {
             .collect()
     }
 
+    /// Retune the built-in equalizer `node` to `bands` between two blocks,
+    /// its filters going on from what they remember. A node that is not one,
+    /// or that failed and is passed through, is left as it is.
+    pub fn tune(&mut self, node: NodeId, bands: &[parametric_eq::Band]) {
+        let rate = self.config.sample_rate as f32;
+        self.steps
+            .iter_mut()
+            .filter(|step| step.id == node)
+            .filter_map(|step| step.processor.as_mut())
+            .filter_map(|processor| {
+                (processor.as_mut() as &mut dyn std::any::Any).downcast_mut::<Equalizer>()
+            })
+            .for_each(|Equalizer(equalizer)| equalizer.retune(bands, rate));
+    }
+
     /// Process one block. Both buffers are planar, `input_channels` and
     /// `output_channels` planes of `block` frames.
     pub fn process(&mut self, input: &[f32], output: &mut [f32]) -> Result<(), GraphError> {
