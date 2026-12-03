@@ -11,6 +11,7 @@ use limen_core::Spectrum;
 use super::eq::{editing, eq, presets_read};
 use super::routing::{open_with, rack, saved};
 use super::{Daemon, Ui};
+use crate::app::Page;
 use crate::bridge::{BridgeEvent, Tune};
 use crate::model::Msg;
 
@@ -99,6 +100,44 @@ fn a_bands_point_retunes_its_equalizer_as_it_is_dragged_and_is_saved_where_it_is
             Rack {
                 steps: vec![eq(2, moved)],
             }
+        )
+    );
+}
+
+#[gpui_kit::test]
+fn a_band_held_as_the_page_is_left_is_not_saved_and_its_take_goes_back_to_the_saved_bands(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(&mut ui, rack(vec![eq(2, starting_bands())]), vec![]);
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let curve = ui.find("eq-2-curve").bounds();
+    let from = ui.find("eq-2-point-1").bounds().center();
+    let to = point(
+        curve.left() + curve.size.width * 0.5,
+        curve.top() + curve.size.height * 0.25,
+    );
+    // Let go off the window: the release never comes.
+    ui.hold_and_drag(from, to);
+    let dragged = ui
+        .tuned()
+        .is_some_and(|tune| tune.bands != starting_bands());
+    // Another page, reached without the pointer, as from the keyboard.
+    ui.view.update(ui.cx, |view, cx| {
+        view.page = Page::Dictation;
+        cx.notify();
+    });
+    ui.settle();
+    assert_eq!(
+        (dragged, ui.tuned(), ui.sent()),
+        (
+            true,
+            Some(Tune {
+                node: 2,
+                bands: starting_bands(),
+            }),
+            Vec::new()
         )
     );
 }
