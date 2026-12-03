@@ -1,10 +1,12 @@
 //! A test recording: the microphone for a few seconds, kept before and after
 //! the routing graph so the user can hear what the plugins do to their
-//! voice.
+//! voice. The graph runs as the microphone is read, as it does in a take, so
+//! an equalizer's editor shows and follows the voice while the test records.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use anyhow::{Context, Result, bail};
 
@@ -15,6 +17,9 @@ use crate::ipc::audio::TestFiles;
 
 /// The longest test, in seconds.
 pub(crate) const MAX_TEST_SECONDS: u32 = 30;
+
+/// Why a test stops when a dictation starts.
+const CANCELLED: &str = "the test was cancelled because a dictation started";
 
 impl PluginChains {
     fn test_dir(&self) -> PathBuf {
@@ -51,9 +56,10 @@ impl PluginChains {
         Ok(cancel)
     }
 
-    /// Record `seconds` of the microphone, then process the same recording
-    /// through the saved graph. Both come out as 16 kHz mono WAV files. The
-    /// claim made by [`Self::begin_test`] is kept until both are done.
+    /// Record `seconds` of the microphone, and process it through the saved
+    /// graph on a thread of its own as it is recorded. Both come out as
+    /// 16 kHz mono WAV files. The claim made by [`Self::begin_test`] is kept
+    /// until both are done.
     pub(crate) async fn record_test(
         self: &Arc<Self>,
         cancel: Arc<AtomicBool>,
@@ -61,9 +67,18 @@ impl PluginChains {
         device: Option<String>,
     ) -> Result<TestFiles> {
         let result = async {
-            let samples = self.record(seconds, device, &cancel).await?;
+            // Unbounded: at most a chunk every 100 ms for 30 s, and the
+            // graph is not to hold the microphone up while plugins load.
+            let (feed, work) = mpsc::channel();
+            let wet = tokio::task::spawn_blocking({
+                let (chains, cancel) = (self.clone(), cancel.clone());
+                move || chains.run_test(&work, &cancel)
+            });
+            let recorded = self.record(seconds, device, &cancel, feed).await;
+            let wet = wet.await.context("the test processing stopped")?;
+            let (samples, wet) = (recorded?, wet?);
             let chains = self.clone();
-            tokio::task::spawn_blocking(move || chains.process_test(&samples, &cancel))
+            tokio::task::spawn_blocking(move || chains.save_test(&samples, wet))
                 .await
                 .context("the test processing stopped")?
         }
@@ -74,44 +89,66 @@ impl PluginChains {
         result
     }
 
+    /// Record `seconds` of the microphone, handing each chunk to `feed` as
+    /// it comes; closing it, by returning, tells the graph the test is over.
     async fn record(
         &self,
         seconds: u32,
         device: Option<String>,
         cancel: &AtomicBool,
+        feed: mpsc::Sender<Vec<f32>>,
     ) -> Result<Vec<f32>> {
         let wanted = (GRAPH_RATE * seconds) as usize;
         let mut capture = FloatCapture::start(device.as_deref())?;
         let mut samples = Vec::with_capacity(wanted);
         while samples.len() < wanted {
             if cancel.load(Ordering::Relaxed) {
-                bail!("the test was cancelled because a dictation started");
+                bail!(CANCELLED);
             }
             match capture.read_chunk(GRAPH_RATE as usize / 10).await? {
-                Some(chunk) => samples.extend(chunk),
+                Some(chunk) => {
+                    // A rack with nothing in it has no graph to hear it.
+                    let _ = feed.send(chunk.clone());
+                    samples.extend(chunk);
+                }
                 None => bail!("microphone capture ended"),
             }
         }
         Ok(samples)
     }
 
-    fn process_test(&self, samples: &[f32], cancel: &AtomicBool) -> Result<TestFiles> {
-        let dry = to_speech(samples);
-        let wet = match self.build() {
-            Some(mut chain) => {
-                let mut wet = Vec::new();
-                for chunk in samples.chunks(GRAPH_RATE as usize / 10) {
-                    // Let go of the plugins at once if a take wants them.
-                    if cancel.load(Ordering::Relaxed) {
-                        bail!("the test was cancelled because a dictation started");
-                    }
-                    wet.extend(chain.feed(chunk));
-                }
-                wet.extend(chain.finish());
-                wet
-            }
-            None => dry.clone(),
+    /// Run what `work` delivers through the saved graph until it is closed:
+    /// the test as the recognizer would hear it, or `None` when the rack is
+    /// empty and there is no graph. Slow while plugins load: call it off the
+    /// async runtime.
+    fn run_test(
+        &self,
+        work: &mpsc::Receiver<Vec<f32>>,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Vec<i16>>> {
+        let Some(mut chain) = self.build() else {
+            return Ok(None);
         };
+        let mut wet = Vec::new();
+        for chunk in work.iter() {
+            // Let go of the plugins at once if a take wants them.
+            if cancel.load(Ordering::Relaxed) {
+                bail!(CANCELLED);
+            }
+            wet.extend(chain.feed(&chunk));
+        }
+        if cancel.load(Ordering::Relaxed) {
+            bail!(CANCELLED);
+        }
+        wet.extend(chain.finish());
+        Ok(Some(wet))
+    }
+
+    /// Write the test before the graph, `samples`, and after it, `wet`, or
+    /// as it was where there is no graph.
+    fn save_test(&self, samples: &[f32], wet: Option<Vec<i16>>) -> Result<TestFiles> {
+        let dry = to_speech(samples);
+        let wet = wet.unwrap_or_else(|| dry.clone());
         let dir = self.test_dir();
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("failed to create {}", dir.display()))?;
@@ -141,5 +178,60 @@ impl Drop for PluginChains {
     /// The recordings are of the user's voice: they do not outlive the daemon.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(self.test_dir());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc;
+
+    use parametric_eq::starting_bands;
+    use plugin_graph::{Rack, Step};
+
+    use super::super::chain::to_speech;
+    use super::super::plugins::tests::{registry, scratch};
+    use super::CANCELLED;
+    use crate::config::save_rack;
+
+    /// A queue of `samples` in 100 ms chunks, closed, as a finished test
+    /// leaves it.
+    fn recorded(samples: &[f32]) -> mpsc::Receiver<Vec<f32>> {
+        let (feed, work) = mpsc::channel();
+        samples
+            .chunks(4_800)
+            .for_each(|chunk| feed.send(chunk.to_vec()).unwrap());
+        work
+    }
+
+    #[test]
+    fn a_test_runs_through_the_graph_as_it_is_recorded_and_comes_out_as_long_as_it_went_in() {
+        let paths = scratch("chains-test-live");
+        let chains = registry(paths.clone());
+        let flat = Rack {
+            steps: vec![Step::Eq {
+                id: 2,
+                name: None,
+                bands: starting_bands(),
+            }],
+        };
+        save_rack(&paths, &flat).unwrap();
+        let samples = (0..48_000 + 1_234)
+            .map(|frame| (frame as f32 * 0.05).sin() * 0.3)
+            .collect::<Vec<_>>();
+        let wet = chains.run_test(&recorded(&samples), &AtomicBool::new(false));
+        let cancelled = chains.run_test(&recorded(&samples), &AtomicBool::new(true));
+        save_rack(&paths, &Rack::default()).unwrap();
+        let empty = chains.run_test(&recorded(&samples), &AtomicBool::new(false));
+        // A flat equalizer changes nothing: what comes out is the recording
+        // as the recognizer hears it without a graph.
+        assert_eq!(
+            (
+                wet.unwrap(),
+                cancelled.map_err(|error| error.to_string()),
+                empty.unwrap()
+            ),
+            (Some(to_speech(&samples)), Err(CANCELLED.to_string()), None)
+        );
     }
 }

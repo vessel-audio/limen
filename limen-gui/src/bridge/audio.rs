@@ -72,7 +72,7 @@ pub enum AudioRequest {
     Library { id: u64, request: LibraryRequest },
     /// Show a plugin's own editor on the daemon's display.
     OpenEditor { node: NodeId },
-    /// Record the microphone for `seconds`, then process the recording.
+    /// Record the microphone for `seconds`, processing it as it is recorded.
     Test { id: u64, seconds: u32 },
     /// Something about the equalizer presets.
     Presets { id: u64, request: PresetRequest },
