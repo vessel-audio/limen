@@ -600,8 +600,16 @@ impl PluginChains {
     /// plugins, and checking that it can be built. Nothing is saved when it
     /// cannot. Saving again is also what lets a plugin that failed to load be
     /// tried again. While a take holds the plugins, only a rack that keeps
-    /// them as they are is saved, and their workers are left alone.
+    /// them as they are is saved, and their workers are left alone. A rack
+    /// that is refused puts a running take's equalizers back as the saved
+    /// one has them, undoing what a drag retuned on the way to it, as the
+    /// editor shows them once it hears of the refusal.
     pub(crate) fn set_graph(&self, rack: Rack) -> Result<AudioGraphView, String> {
+        self.save_graph(rack)
+            .inspect_err(|_| self.retune(&load_rack(&self.paths).unwrap_or_default()))
+    }
+
+    fn save_graph(&self, rack: Rack) -> Result<AudioGraphView, String> {
         rack.validate().map_err(|error| error.to_string())?;
         let mut state = self.lock();
         if state.loaded.values().any(Loaded::in_use) {
