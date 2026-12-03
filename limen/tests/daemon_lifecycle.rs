@@ -239,7 +239,9 @@ async fn sigterm_and_shutdown_clean_the_socket_and_allow_immediate_restart() {
         log_file: sandbox.root.join("state/limen/daemon.log"),
         cache_dir: sandbox.root.join("cache/limen"),
     };
-    let mut subscription = limen_core::subscribe(&paths).await.unwrap();
+    let mut subscription = limen_core::subscribe(&paths, limen_core::v1::Analysis::Off)
+        .await
+        .unwrap();
     assert!(matches!(
         subscription.try_next().await.unwrap(),
         Some(limen_core::Push::Hello { protocol: 1, .. })

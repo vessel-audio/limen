@@ -179,6 +179,58 @@ async fn termination_removes_a_stale_socket_after_process_exit() {
 }
 
 #[test]
+fn what_the_equalizers_hear_is_asked_for_and_reaches_the_window() {
+    use limen_core::{Paths, Spectrum};
+    use std::io::{BufRead, Write};
+
+    let root = std::env::temp_dir().join(format!("limen-bridge-spectra-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let paths = Paths {
+        config_file: root.join("config.toml"),
+        socket: root.join("limen.sock"),
+        log_file: root.join("daemon.log"),
+        cache_dir: root.join("cache"),
+    };
+    let listener = std::os::unix::net::UnixListener::bind(&paths.socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = String::new();
+        std::io::BufReader::new(&mut stream)
+            .read_line(&mut request)
+            .unwrap();
+        stream
+            .write_all(b"{\"type\":\"hello\",\"protocol\":1,\"daemon_version\":\"test\"}\n")
+            .unwrap();
+        stream
+            .write_all(b"{\"type\":\"spectra\",\"eqs\":[{\"node\":2,\"db\":[-96,-40,0]}]}\n")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        request
+    });
+    let (_commands, mut events, bridge) =
+        super::start(paths, Arc::new(NoModels), limen_core::DaemonHost::Detached);
+    let spectra = std::iter::from_fn(|| events.blocking_recv()).find_map(|event| match event {
+        super::BridgeEvent::Msg(crate::model::Msg::Spectra(spectra)) => Some(spectra),
+        _ => None,
+    });
+
+    bridge.stop();
+    let request = server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        (request.as_str(), spectra),
+        (
+            "{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"on\"}\n",
+            Some(vec![Spectrum {
+                node: 2,
+                db: vec![-96, -40, 0],
+            }])
+        )
+    );
+}
+
+#[test]
 fn a_level_reaches_the_window_with_the_voice_s_bands() {
     use limen_core::{Level, Paths};
     use std::io::{BufRead, Write};

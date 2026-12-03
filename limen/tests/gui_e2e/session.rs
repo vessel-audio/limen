@@ -223,7 +223,7 @@ impl Session {
             .context("this session runs the real daemon")?
             .requests()?
             .into_iter()
-            .filter(|request| *request != v1::Request::Subscribe)
+            .filter(|request| !matches!(request, v1::Request::Subscribe { .. }))
             .collect())
     }
 

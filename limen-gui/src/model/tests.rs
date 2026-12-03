@@ -275,3 +275,26 @@ fn an_external_daemon_restart_resets_clipboard_correlation() {
         ]
     );
 }
+
+#[test]
+fn what_the_equalizers_hear_is_kept_across_snapshots_and_gone_with_the_daemon() {
+    let heard = vec![limen_core::Spectrum {
+        node: 2,
+        db: vec![-40; 96],
+    }];
+    let (state, _) = connected().apply(Msg::Spectra(heard.clone()));
+    // A test recording runs the graph while the daemon is idle.
+    let (state, _) = state.apply(Msg::Snapshot(Box::new(snapshot(
+        DictationState::Idle,
+        Vec::new(),
+    ))));
+    let kept = state.spectra.clone();
+    let (gone, _) = state.clone().apply(Msg::Disconnected {
+        reason: "gone".to_string(),
+    });
+    let (stopped, _) = state.apply(Msg::DaemonStopped);
+    assert_eq!(
+        (kept, gone.spectra, stopped.spectra),
+        (heard, vec![], vec![])
+    );
+}

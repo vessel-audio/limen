@@ -368,7 +368,7 @@ async fn run(
                 }
             }
             _ = tokio::time::sleep_until(next_connect), if stream.is_none() && spawn.task.is_none() && !stopped => {
-                match subscribe(&env.paths).await {
+                match subscribe(&env.paths, v1::Analysis::On).await {
                     Ok(mut candidate) => match tokio::time::timeout(Duration::from_secs(3), candidate.try_next()).await.unwrap_or_else(|_| Err(anyhow::anyhow!("subscription hello timed out"))) {
                         Ok(Some(Push::Hello { protocol, .. })) if protocol != 1 => {
                             stopped = true;
@@ -423,6 +423,9 @@ async fn run(
                     }
                     Some(Ok(Push::Level { rms, dbfs, bands })) => {
                         let _ = events.send(BridgeEvent::Msg(Msg::Level(limen_core::Level { rms, dbfs, bands }))).await;
+                    }
+                    Some(Ok(Push::Spectra { eqs })) => {
+                        let _ = events.send(BridgeEvent::Msg(Msg::Spectra(eqs))).await;
                     }
                     Some(Ok(Push::Hello { .. })) => {}
                     Some(Ok(Push::Error { message })) => {

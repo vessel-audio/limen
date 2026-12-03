@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::v1::VERSION;
-use crate::audio::{Bands, Level};
+use crate::audio::{Bands, Level, Spectrum};
 use crate::daemon::snapshot::{ERROR_CAP, StateSnapshot, capped};
 use crate::shortcut::status::ShortcutStatus;
 
@@ -58,6 +58,9 @@ pub enum Push {
         #[serde(default)]
         bands: Bands,
     },
+    /// What the equalizers of a running take hear, as it changes, to a
+    /// subscriber that asked; none once the take is over.
+    Spectra { eqs: Vec<Spectrum> },
 }
 
 impl Push {
@@ -80,6 +83,25 @@ impl Push {
 #[cfg(test)]
 mod tests {
     use super::Push;
+    use crate::audio::Spectrum;
+
+    #[test]
+    fn spectra_keep_their_shape_on_the_wire() {
+        let spectra = Push::Spectra {
+            eqs: vec![Spectrum {
+                node: 2,
+                db: vec![-96, -40, 0],
+            }],
+        };
+        let line = serde_json::to_string(&spectra).unwrap();
+        assert_eq!(
+            (line.as_str(), serde_json::from_str::<Push>(&line).unwrap()),
+            (
+                r#"{"type":"spectra","eqs":[{"node":2,"db":[-96,-40,0]}]}"#,
+                spectra
+            )
+        );
+    }
 
     #[test]
     fn a_level_from_a_daemon_that_measures_no_bands_has_none() {

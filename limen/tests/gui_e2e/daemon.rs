@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail};
 use limen_core::{
     AudioGraphView, Backend, Config, ConfigSummary, Control, DictationState, DictationStatus,
     HistoryEntry, HistoryOutcome, Paths, PerAction, Push, RequestEntry, RequestOutcome,
-    SessionState, Shortcut, ShortcutStatus, StateSnapshot, WireSnapshot, v1,
+    SessionState, Shortcut, ShortcutStatus, Spectrum, StateSnapshot, WireSnapshot, v1,
 };
 use plugin_graph::Rack;
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,9 @@ pub struct Scenario {
     /// the previews; none answers that there is no audio routing, as the
     /// cases expect.
     pub rack: Option<Rack>,
+    /// What the rack's equalizers hear, told once to a subscriber that asks,
+    /// as if a take were running; none tells nothing.
+    pub spectra: Vec<Spectrum>,
 }
 
 impl Default for Scenario {
@@ -68,6 +71,7 @@ impl Default for Scenario {
             transcribe_ms: 300,
             provider_reload_ms: 0,
             rack: None,
+            spectra: Vec::new(),
         }
     }
 }
@@ -260,7 +264,7 @@ async fn connection(stream: UnixStream, daemon: Arc<Mutex<Daemon>>, paths: &Path
     }
     let request = parse(line)?;
     let reply = match request {
-        v1::Request::Subscribe => return subscribe(writer, daemon).await,
+        v1::Request::Subscribe { analysis } => return subscribe(writer, daemon, analysis).await,
         v1::Request::Shutdown => {
             send(&mut writer, &v1::Reply::Ok).await?;
             std::fs::remove_file(&paths.socket)?;
@@ -426,13 +430,15 @@ async fn stop(daemon: &Arc<Mutex<Daemon>>, delivery: v1::Delivery) -> v1::Reply 
 async fn subscribe(
     mut writer: tokio::net::unix::OwnedWriteHalf,
     daemon: Arc<Mutex<Daemon>>,
+    analysis: v1::Analysis,
 ) -> Result<()> {
-    let (outdated, version, mut snapshots) = {
+    let (outdated, version, mut snapshots, spectra) = {
         let daemon = daemon.lock().await;
         (
             daemon.scenario.outdated,
             daemon.scenario.version.clone(),
             daemon.snapshots.subscribe(),
+            daemon.scenario.spectra.clone(),
         )
     };
     if outdated {
@@ -452,6 +458,11 @@ async fn subscribe(
         },
     )
     .await?;
+    // Still, so a preview's screenshot is the same each time.
+    match (analysis, spectra.is_empty()) {
+        (v1::Analysis::On, false) => send(&mut writer, &Push::Spectra { eqs: spectra }).await?,
+        (v1::Analysis::On, true) | (v1::Analysis::Off, _) => {}
+    }
     let mut levels = tokio::time::interval(Duration::from_millis(100));
     let mut seq = 0;
     snapshots.mark_changed();

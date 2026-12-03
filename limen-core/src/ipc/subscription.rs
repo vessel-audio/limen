@@ -8,8 +8,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Semaphore, watch};
 
+use super::v1::Analysis;
 use super::wire::{Push, WireSnapshot};
-use crate::audio::Level;
+use crate::audio::{Level, Spectrum};
 use crate::daemon::snapshot::{MAX_PUSH_BYTES, StateSnapshot};
 use crate::dictation::DictationState;
 use crate::shortcut::status::ShortcutStatus;
@@ -24,6 +25,7 @@ pub(crate) struct Watchers {
     snapshots: watch::Receiver<StateSnapshot>,
     shortcuts: watch::Receiver<ShortcutStatus>,
     levels: watch::Receiver<Level>,
+    spectra: watch::Receiver<Vec<Spectrum>>,
     subscribers: Arc<Semaphore>,
 }
 
@@ -32,11 +34,13 @@ impl Watchers {
         snapshots: watch::Receiver<StateSnapshot>,
         shortcuts: watch::Receiver<ShortcutStatus>,
         levels: watch::Receiver<Level>,
+        spectra: watch::Receiver<Vec<Spectrum>>,
     ) -> Self {
         Self {
             snapshots,
             shortcuts,
             levels,
+            spectra,
             subscribers: Arc::new(Semaphore::new(MAX_SUBSCRIBERS)),
         }
     }
@@ -81,15 +85,18 @@ impl Watchers {
             watch::channel(state).1,
             watch::channel(shortcut).1,
             watch::channel(Level::SILENCE).1,
+            watch::channel(Vec::new()).1,
         )
     }
 }
 
-/// Own one long-lived connection after its subscribe request was parsed.
+/// Own one long-lived connection after its subscribe request was parsed;
+/// with `analysis` on, it also carries what the equalizers hear.
 pub(super) async fn run(
     mut read: OwnedReadHalf,
     mut write: OwnedWriteHalf,
     watchers: Watchers,
+    analysis: Analysis,
 ) -> Result<()> {
     let _permit = match Arc::clone(&watchers.subscribers).try_acquire_owned() {
         Ok(permit) => permit,
@@ -108,6 +115,7 @@ pub(super) async fn run(
     let mut snapshots = watchers.snapshots;
     let mut shortcuts = watchers.shortcuts;
     let levels = watchers.levels;
+    let mut spectra = watchers.spectra;
     let mut seq = 1;
     push_snapshot(&mut write, &mut snapshots, &mut shortcuts, &mut seq).await?;
     let mut level_tick = tokio::time::interval(LEVEL_INTERVAL);
@@ -139,6 +147,15 @@ pub(super) async fn run(
                             last_level = level;
                         }
                     }
+                }
+                // Whatever the dictation does: a test recording runs the
+                // graph too, outside any take.
+                match (analysis, spectra.has_changed()) {
+                    (Analysis::On, Ok(true)) => {
+                        let eqs = spectra.borrow_and_update().clone();
+                        write_push(&mut write, &Push::Spectra { eqs }).await?;
+                    }
+                    (Analysis::On, Ok(false) | Err(_)) | (Analysis::Off, _) => {}
                 }
             }
             result = read.read(&mut buffer) => {
@@ -189,7 +206,7 @@ mod tests {
     use tokio::net::UnixStream;
     use tokio::sync::{mpsc, watch};
 
-    use super::{Level, Watchers};
+    use super::{Level, Spectrum, Watchers};
     use crate::daemon::snapshot::{
         ConfigSummary, DictationStatus, FIELD_CAP, HistoryEntry, HistoryOutcome, StateSnapshot,
     };
@@ -232,21 +249,27 @@ mod tests {
         }
     }
 
-    fn sources() -> (
-        Watchers,
-        watch::Sender<StateSnapshot>,
-        watch::Sender<ShortcutStatus>,
-        watch::Sender<Level>,
-    ) {
-        let (snapshots_tx, snapshots) = watch::channel(state());
-        let (shortcuts_tx, shortcuts) = watch::channel(shortcut());
-        let (levels_tx, levels) = watch::channel(Level::SILENCE);
-        (
-            Watchers::new(snapshots, shortcuts, levels),
-            snapshots_tx,
-            shortcuts_tx,
-            levels_tx,
-        )
+    /// The watchers of a daemon, and what feeds each.
+    struct Sources {
+        watchers: Watchers,
+        snapshots: watch::Sender<StateSnapshot>,
+        shortcuts: watch::Sender<ShortcutStatus>,
+        levels: watch::Sender<Level>,
+        spectra: watch::Sender<Vec<Spectrum>>,
+    }
+
+    fn sources() -> Sources {
+        let (snapshots, snapshots_rx) = watch::channel(state());
+        let (shortcuts, shortcuts_rx) = watch::channel(shortcut());
+        let (levels, levels_rx) = watch::channel(Level::SILENCE);
+        let (spectra, spectra_rx) = watch::channel(Vec::new());
+        Sources {
+            watchers: Watchers::new(snapshots_rx, shortcuts_rx, levels_rx, spectra_rx),
+            snapshots,
+            shortcuts,
+            levels,
+            spectra,
+        }
     }
 
     async fn read_push(reader: &mut BufReader<UnixStream>) -> Push {
@@ -258,7 +281,13 @@ mod tests {
     #[tokio::test]
     async fn hello_snapshot_and_coalesced_changes_arrive_in_order() {
         let (mut client, server) = UnixStream::pair().unwrap();
-        let (watchers, snapshots, shortcuts, _levels) = sources();
+        let Sources {
+            watchers,
+            snapshots,
+            shortcuts,
+            levels: _levels,
+            spectra: _spectra,
+        } = sources();
         let (commands, _commands) = mpsc::channel(1);
         tokio::spawn(handle_conn(server, commands, watchers));
         client
@@ -298,7 +327,13 @@ mod tests {
     #[tokio::test]
     async fn levels_are_rate_limited_and_only_pushed_while_recording() {
         let (mut client, server) = UnixStream::pair().unwrap();
-        let (watchers, snapshots, _shortcuts, levels) = sources();
+        let Sources {
+            watchers,
+            snapshots,
+            shortcuts: _shortcuts,
+            levels,
+            spectra: _spectra,
+        } = sources();
         let (commands, _commands) = mpsc::channel(1);
         tokio::spawn(handle_conn(server, commands, watchers));
         client
@@ -345,9 +380,78 @@ mod tests {
         assert!(result.is_err(), "level pushed outside recording: {line}");
     }
 
+    /// A subscription on a fresh connection, past its hello and first
+    /// snapshot, asking with `line`.
+    async fn subscribed(watchers: Watchers, line: &[u8]) -> BufReader<UnixStream> {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let (commands, _commands) = mpsc::channel(1);
+        tokio::spawn(handle_conn(server, commands, watchers));
+        client.write_all(line).await.unwrap();
+        let mut reader = BufReader::new(client);
+        let _hello = read_push(&mut reader).await;
+        let _snapshot = read_push(&mut reader).await;
+        reader
+    }
+
+    /// The next push within 250 ms, two ticks and a half.
+    async fn next_push(reader: &mut BufReader<UnixStream>) -> Option<Push> {
+        let mut line = String::new();
+        tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            reader.read_line(&mut line),
+        )
+        .await
+        .ok()
+        .map(|read| {
+            read.unwrap();
+            serde_json::from_str(&line).unwrap()
+        })
+    }
+
+    #[tokio::test]
+    async fn what_the_equalizers_hear_reaches_a_subscriber_that_asks_once_per_change_while_idle() {
+        let Sources {
+            watchers,
+            snapshots: _snapshots,
+            shortcuts: _shortcuts,
+            levels: _levels,
+            spectra,
+        } = sources();
+        let mut asking = subscribed(
+            watchers.clone(),
+            b"{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"on\"}\n",
+        )
+        .await;
+        let mut not_asking = subscribed(watchers, b"{\"v\":1,\"type\":\"subscribe\"}\n").await;
+        let heard = vec![Spectrum {
+            node: 2,
+            db: vec![-40; 96],
+        }];
+        spectra.send_replace(heard.clone());
+        let told = next_push(&mut asking).await;
+        let repeated = next_push(&mut asking).await;
+        spectra.send_replace(Vec::new());
+        let cleared = next_push(&mut asking).await;
+        assert_eq!(
+            (told, repeated, cleared, next_push(&mut not_asking).await),
+            (
+                Some(Push::Spectra { eqs: heard }),
+                None,
+                Some(Push::Spectra { eqs: Vec::new() }),
+                None
+            )
+        );
+    }
+
     #[tokio::test]
     async fn the_ninth_subscriber_is_rejected() {
-        let (watchers, _snapshots, _shortcuts, _levels) = sources();
+        let Sources {
+            watchers,
+            snapshots: _snapshots,
+            shortcuts: _shortcuts,
+            levels: _levels,
+            spectra: _spectra,
+        } = sources();
         let (commands, _commands) = mpsc::channel(8);
         let mut tasks = Vec::new();
         let mut readers = Vec::new();
@@ -387,7 +491,13 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_slow_reader_is_disconnected_without_blocking_other_clients() {
-        let (watchers, snapshots, _shortcuts, _levels) = sources();
+        let Sources {
+            watchers,
+            snapshots,
+            shortcuts: _shortcuts,
+            levels: _levels,
+            spectra: _spectra,
+        } = sources();
         snapshots.send_modify(|state| {
             state.history = (0..50)
                 .map(|id| HistoryEntry {
@@ -430,7 +540,13 @@ mod tests {
 
     #[tokio::test]
     async fn closing_the_client_ends_the_subscription() {
-        let (watchers, _snapshots, _shortcuts, _levels) = sources();
+        let Sources {
+            watchers,
+            snapshots: _snapshots,
+            shortcuts: _shortcuts,
+            levels: _levels,
+            spectra: _spectra,
+        } = sources();
         let (commands, _commands) = mpsc::channel(1);
         let (client, server) = UnixStream::pair().unwrap();
         let task = tokio::spawn(handle_conn(server, commands, watchers));
