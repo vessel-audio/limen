@@ -1,12 +1,12 @@
 //! A plugin, a gain, or an equalizer on the diagram, drawn as DESIGN.md's
 //! connector tile, on canvas behind a hairline, the coral focus ring when
 //! selected. Along its top, on one line: the grip, the one place it is
-//! dragged from; its name; and in the corner the wrench, a plugin's or an
-//! equalizer's on/off switch, beside the "×" as what else can be done to it,
-//! and the "×", all always there.
-//! Under the name, and starting where it does, a plugin's status pills, a
-//! gain's slider, or the curve an equalizer's bands make. Hovered, a darker
-//! hairline and the "+" on its sides and under it.
+//! dragged from; its name; and the wrench and "×" in the corner, all always
+//! there. Under the name, and starting where it does, a plugin's status
+//! pills, a gain's slider, or the curve an equalizer's bands make, and at the
+//! end of that line, under the "×", a plugin's or an equalizer's on/off
+//! switch, always there too. Hovered, a darker hairline and the "+" on its
+//! sides and under it.
 
 use gpui_kit::accesskit::Toggled;
 use gpui_kit::assets::IconName;
@@ -42,8 +42,6 @@ const BUTTON: f32 = 20.;
 const LINE: f32 = 24.;
 /// Where what follows the grip, the name, starts.
 const LEAD: f32 = INSET + GRIP + 4.;
-/// How wide and tall a small switch is.
-const SWITCH: (f32, f32) = (28., 16.);
 
 /// A step's status as DESIGN.md's badge pills: keyed from the microphone;
 /// and why it failed, in the error colour. Whether it is on is its switch's
@@ -99,32 +97,11 @@ fn badges(view: &AppView, step: &Step, cx: &App) -> Div {
         .children(badges)
 }
 
-/// The wrench and "×" in a step's top right corner, always there; between
-/// them, on a plugin or an equalizer, its on/off switch; before them, on an
-/// equalizer, the button that edits it in a panel over the page, selecting
-/// it, which brings its panel in front of the others.
+/// The wrench and "×" in a step's top right corner, always there; before
+/// them, on an equalizer, the button that edits it in a panel over the page,
+/// selecting it, which brings its panel in front of the others.
 pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> Div {
     let id = step.id();
-    let switched = match step {
-        Step::Plugin { plugin, .. } => Some(plugin.enabled),
-        Step::Eq { enabled, .. } => Some(*enabled),
-        Step::Gain { .. } | Step::Parallel { .. } => None,
-    };
-    let switch = switched.map(|on| {
-        let words = rust_i18n::t!("routing.enabled").to_string();
-        div().mx(px(2.)).child(
-            Switch::new(SharedString::from(format!("enabled-{id}")))
-                .xsmall()
-                .checked(on)
-                .tooltip(words.clone())
-                .accessibility_label(words)
-                .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                    let request = this.routing.toggle_enabled(id);
-                    this.send_audio(request);
-                    cx.notify();
-                })),
-        )
-    });
     let remove = rust_i18n::t!("routing.remove_step", name = label(step)).to_string();
     let here = match step {
         Step::Eq { .. } => {
@@ -156,7 +133,6 @@ pub(super) fn corner(view: &AppView, step: &Step, cx: &mut Context<AppView>) -> 
         .items_center()
         .children(here)
         .child(step_menu(view, step, cx))
-        .children(switch)
         .child(
             a11y::button(format!("remove-{id}"))
                 .ghost()
@@ -251,24 +227,39 @@ pub(super) fn card(
     // What it goes by on its card, and, as assistive technology tells it
     // apart, with a gain's level.
     let (called, label) = (name(step), label(step));
-    // How wide its corner is: an equalizer's has one more button, and a
-    // plugin's and an equalizer's a switch, with 2px either side.
-    let corner_width = match step {
-        Step::Eq { .. } => BUTTON * 3. + SWITCH.0 + 4.,
-        Step::Plugin { .. } => BUTTON * 2. + SWITCH.0 + 4.,
-        Step::Gain { .. } | Step::Parallel { .. } => BUTTON * 2.,
+    // How many buttons its corner holds: an equalizer's has one more.
+    let buttons = match step {
+        Step::Eq { .. } => 3.,
+        Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. } => 2.,
     };
-    // A plugin or an equalizer that is off keeps its place, its name, and an
-    // equalizer's curve, faded.
-    let on = match step {
-        Step::Plugin { plugin, .. } => plugin.enabled,
-        Step::Eq { enabled, .. } => *enabled,
-        Step::Gain { .. } | Step::Parallel { .. } => true,
+    // Whether it is on, for what has a switch. One that is off keeps its
+    // place, its name, and what is under it, faded.
+    let switched = match step {
+        Step::Plugin { plugin, .. } => Some(plugin.enabled),
+        Step::Eq { enabled, .. } => Some(*enabled),
+        Step::Gain { .. } | Step::Parallel { .. } => None,
     };
-    let (ink, faded) = match on {
-        true => (theme.foreground, 1.),
-        false => (theme.muted_foreground, 0.5),
+    let (ink, faded) = match switched {
+        Some(true) | None => (theme.foreground, 1.),
+        Some(false) => (theme.muted_foreground, 0.5),
     };
+    // At the end of the line under the name, under the "×", and clear of the
+    // "+" on the card's right edge, inside its 16px.
+    let switch = switched.map(|on| {
+        let words = rust_i18n::t!("routing.enabled").to_string();
+        div().flex_shrink_0().child(
+            Switch::new(SharedString::from(format!("enabled-{id}")))
+                .xsmall()
+                .checked(on)
+                .tooltip(words.clone())
+                .accessibility_label(words)
+                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                    let request = this.routing.toggle_enabled(id);
+                    this.send_audio(request);
+                    cx.notify();
+                })),
+        )
+    });
     // Under the name, a gain's slider, kept as clear of the "+" on the right
     // edge as of the one on the left, and above the one under the card, so
     // that pressing its thumb never reaches them; or a plugin's status.
@@ -279,12 +270,11 @@ pub(super) fn card(
             fader(view, Level::Gain(*id), called.clone(), cx).pr(px(LEAD - 16.))
         }
         // What its bands do at a glance; it is edited in its window or panel.
-        Step::Eq { id, bands, .. } => div()
-            .relative()
-            .h(px(20.))
-            .mr_2()
-            .opacity(faded)
-            .child(response(shown_bands(view, *id, bands, cx), Look::Card, cx)),
+        Step::Eq { id, bands, .. } => div().relative().h(px(20.)).opacity(faded).child(response(
+            shown_bands(view, *id, bands, cx),
+            Look::Card,
+            cx,
+        )),
         Step::Plugin { .. } | Step::Parallel { .. } => badges(view, step, cx),
     };
     // Only as wide as its text, which is all a double click renames from.
@@ -345,7 +335,7 @@ pub(super) fn card(
                 .items_center()
                 // Clear of the corner's controls by 4px, past the card's
                 // own 16px padding.
-                .pr(px(INSET + corner_width - 12.))
+                .pr(px(INSET + BUTTON * buttons - 12.))
                 .child(match view.routing.renaming == Some(id) {
                     // Renamed in place, from its wrench or its name.
                     true => Input::new(&view.routing_inputs.rename)
@@ -357,7 +347,14 @@ pub(super) fn card(
                     false => title.into_any_element(),
                 }),
         )
-        .child(detail)
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(detail.flex_1().min_w_0())
+                .children(switch),
+        )
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             // Not the diagram's click, which would let go of it again.
             cx.stop_propagation();
