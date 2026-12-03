@@ -80,19 +80,23 @@ pub enum AudioRequest {
 
 /// Start `audio` off the bridge loop; its reply arrives on `events`.
 pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: AudioRequest) {
-    let (paths, events, tunes) = (env.paths.clone(), events.clone(), env.tunes.clone());
+    let (paths, events, tuner) = (env.paths.clone(), events.clone(), env.tuner.clone());
     tokio::spawn(async move {
         let event = match audio {
             AudioRequest::Get { id } => Some(BridgeEvent::AudioGraph {
                 id,
                 result: graph(request(&paths, &v1::Request::AudioGraphGet).await),
             }),
-            AudioRequest::Set { id, rack } => Some(BridgeEvent::AudioGraph {
-                id,
-                result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
-            }),
+            AudioRequest::Set { id, rack } => {
+                // Nothing a drag sent before the save may undo it.
+                let _hushed = tuner.hush().await;
+                Some(BridgeEvent::AudioGraph {
+                    id,
+                    result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
+                })
+            }
             AudioRequest::Tune { node, bands } => {
-                tunes.send_replace(Some(Tune { node, bands }));
+                tuner.tune(Tune { node, bands });
                 None
             }
             AudioRequest::Library {

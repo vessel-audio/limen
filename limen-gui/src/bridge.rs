@@ -172,7 +172,7 @@ pub(crate) struct Env {
     /// The sign-in under way, which another sign-in or a cancel abandons.
     pub(crate) signing: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
     /// The bands of the equalizer being dragged, for the running take.
-    tunes: tokio::sync::watch::Sender<Option<tune::Tune>>,
+    tuner: tune::Tuner,
 }
 
 /// The bridge thread, stopped over a line of its own: the command queue
@@ -211,16 +211,16 @@ pub fn start(
                 .enable_all()
                 .build()
                 .expect("bridge runtime");
-            let (tunes, tuned) = tokio::sync::watch::channel(None);
+            let (tuner, following) = tune::Tuner::new(paths.clone());
             let env = Env {
                 paths,
                 models,
                 host,
                 signing: Default::default(),
-                tunes,
+                tuner,
             };
             runtime.block_on(async {
-                let tuning = tokio::spawn(tune::follow(env.paths.clone(), tuned));
+                let tuning = tokio::spawn(following);
                 // Dropping `run` wherever it waits also drops its spawn gate,
                 // which aborts a start or restart still under way.
                 tokio::select! {
