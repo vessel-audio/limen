@@ -71,6 +71,93 @@ fn outdated_errors_are_limited_to_protocol_rejections() {
 }
 
 #[tokio::test]
+async fn a_refused_save_drops_what_a_drag_retuned_while_it_was_out() {
+    use limen_core::{Paths, v1};
+    use plugin_graph::Rack;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    use super::{AudioRequest, BridgeEvent, Env};
+
+    let root = std::env::temp_dir().join(format!("limen-bridge-refused-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let paths = Paths {
+        config_file: root.join("config.toml"),
+        socket: root.join("limen.sock"),
+        log_file: root.join("daemon.log"),
+        cache_dir: root.join("cache"),
+    };
+    let listener = tokio::net::UnixListener::bind(&paths.socket).unwrap();
+    let (saving, saved) = tokio::sync::oneshot::channel();
+    let (refuse, refusing) = tokio::sync::oneshot::channel::<()>();
+    // A daemon that refuses the save once told to, then hears what comes
+    // after it for a while.
+    let server = tokio::spawn(async move {
+        let read = async |listener: &tokio::net::UnixListener| {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.unwrap();
+            (serde_json::from_str::<v1::Request>(&line).unwrap(), stream)
+        };
+        let (first, mut stream) = read(&listener).await;
+        saving.send(()).unwrap();
+        refusing.await.unwrap();
+        stream
+            .write_all(b"{\"type\":\"error\",\"message\":\"refused\"}\n")
+            .await
+            .unwrap();
+        let mut after = Vec::new();
+        while let Ok((request, mut stream)) =
+            tokio::time::timeout(Duration::from_millis(200), read(&listener)).await
+        {
+            after.push(request);
+            stream.write_all(b"{\"type\":\"ok\"}\n").await.unwrap();
+        }
+        (first, after)
+    });
+    let (tuner, retunes, following) = super::tune::Tuner::new(paths.clone());
+    let following = tokio::spawn(following);
+    let env = Env {
+        paths,
+        models: Arc::new(NoModels),
+        host: limen_core::DaemonHost::Detached,
+        signing: Default::default(),
+        tuner,
+    };
+    let (events, mut event_rx) = tokio::sync::mpsc::channel(8);
+    super::audio::handle(
+        &env,
+        &events,
+        AudioRequest::Set {
+            id: 1,
+            rack: Rack::default(),
+        },
+    );
+    saved.await.unwrap();
+    // Dragged while the save is out, then dropped with it.
+    retunes.tune(2, Vec::new());
+    refuse.send(()).unwrap();
+    let reply = match event_rx.recv().await {
+        Some(BridgeEvent::AudioGraph { id, result }) => Some((id, result.err())),
+        _ => None,
+    };
+    let (first, after) = server.await.unwrap();
+    following.abort();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        (first, reply, after),
+        (
+            v1::Request::AudioGraphSet {
+                rack: Rack::default()
+            },
+            Some((1, Some("refused".to_string()))),
+            Vec::new()
+        )
+    );
+}
+
+#[tokio::test]
 async fn shutdown_waits_for_socket_cleanup_before_reporting_stopped() {
     use std::fs;
 

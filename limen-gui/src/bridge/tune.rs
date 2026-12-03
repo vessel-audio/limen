@@ -14,7 +14,9 @@
 //! replaced, or, with the equalizer switched off, filter again what is
 //! drawn as passed through. A save drops the retune still waiting, waits
 //! for the one being sent to be answered, and holds the rest off until it is
-//! answered itself.
+//! answered itself. A save that is refused also drops what was dragged while
+//! it was out: the editor drops that edit with the refused one, and the
+//! daemon has put the saved bands back.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -88,8 +90,13 @@ impl Tuner {
     /// being sent to be answered. No retune is sent until what this returns
     /// is dropped, once the save is answered.
     pub(super) async fn hush(&self) -> OwnedMutexGuard<()> {
-        self.latest.send_replace(None);
+        self.drop_waiting();
         self.sending.clone().lock_owned().await
+    }
+
+    /// Drop the retune waiting to be sent, if any.
+    pub(super) fn drop_waiting(&self) {
+        self.latest.send_replace(None);
     }
 }
 

@@ -84,12 +84,12 @@ pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: Audio
                 result: graph(request(&paths, &v1::Request::AudioGraphGet).await),
             }),
             AudioRequest::Set { id, rack } => {
-                // Nothing a drag sent before the save may undo it.
+                // Nothing a drag sent before the save may undo it, nor, when
+                // it is refused, what a drag sent while it was out.
                 let _hushed = tuner.hush().await;
-                Some(BridgeEvent::AudioGraph {
-                    id,
-                    result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
-                })
+                let result = graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await)
+                    .inspect_err(|_| tuner.drop_waiting());
+                Some(BridgeEvent::AudioGraph { id, result })
             }
             AudioRequest::Library {
                 id,
