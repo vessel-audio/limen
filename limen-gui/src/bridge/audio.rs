@@ -5,12 +5,11 @@
 use limen_core::{
     AudioGraphView, Paths, PluginLibrary, TestFiles, eq_presets, request, save_eq_preset, v1,
 };
-use parametric_eq::{Band, Preset};
+use parametric_eq::Preset;
 use plugin_graph::{NodeId, Rack};
 use tokio::sync::mpsc;
 
 use super::lifecycle::is_outdated;
-use super::tune::Tune;
 use super::{BridgeEvent, Env};
 
 /// What is asked of the plugin library. Only a scan, adding a bundle or
@@ -65,9 +64,6 @@ pub enum AudioRequest {
     /// Save a routing, for the next take on, and for a take that is
     /// running as far as its equalizers go.
     Set { id: u64, rack: Rack },
-    /// Retune the equalizer `node` of a take that is running, as its band is
-    /// dragged; nothing is saved, and nothing comes back.
-    Tune { node: NodeId, bands: Vec<Band> },
     /// Something about the plugin library.
     Library { id: u64, request: LibraryRequest },
     /// Show a plugin's own editor on the daemon's display.
@@ -94,10 +90,6 @@ pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: Audio
                     id,
                     result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
                 })
-            }
-            AudioRequest::Tune { node, bands } => {
-                tuner.tune(Tune { node, bands });
-                None
             }
             AudioRequest::Library {
                 id,

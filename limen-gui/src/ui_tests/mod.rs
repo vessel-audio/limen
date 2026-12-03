@@ -56,7 +56,7 @@ use limen_core::{Paths, StateSnapshot};
 use tokio::sync::mpsc;
 
 use crate::app::AppView;
-use crate::bridge::{BridgeCommand, BridgeEvent};
+use crate::bridge::{BridgeCommand, BridgeEvent, Retunes, Tune};
 use daemon::Daemon;
 
 /// How far the test clock runs after an interaction, past any timer it
@@ -109,6 +109,8 @@ pub(super) struct Ui<'a> {
     view: Entity<AppView>,
     /// What the view asked of the bridge and no test has read yet.
     commands: mpsc::Receiver<BridgeCommand>,
+    /// The latest bands the view retuned an equalizer to, if any.
+    tunes: tokio::sync::watch::Receiver<Option<Tune>>,
     /// The daemon whose snapshots [`Self::publish`] sends.
     pub(super) daemon: Daemon,
     _translations: Translations,
@@ -138,6 +140,7 @@ impl<'a> Ui<'a> {
             cx.set_reduce_motion(true);
         });
         let (sender, commands) = mpsc::channel(256);
+        let (retunes, tunes) = Retunes::watched();
         // Nothing reads or writes these: the bridge that would is not running.
         let root = std::env::temp_dir().join(format!("limen-ui-tests-{}", std::process::id()));
         let paths = Paths {
@@ -149,7 +152,7 @@ impl<'a> Ui<'a> {
         let (window, view) = cx
             .update(|cx| {
                 gpui_kit::open_window(crate::window_options(), cx, |window, cx| {
-                    cx.new(|cx| AppView::new(paths, sender, window, cx))
+                    cx.new(|cx| AppView::new(paths, sender, retunes, window, cx))
                 })
             })
             .expect("open the control panel");
@@ -158,6 +161,7 @@ impl<'a> Ui<'a> {
             window,
             view,
             commands,
+            tunes,
             daemon: Daemon::default(),
             _translations: translations,
         };
@@ -204,6 +208,12 @@ impl<'a> Ui<'a> {
         change(&mut self.daemon.state);
         let snapshot = self.daemon.snapshot();
         self.receive(snapshot);
+    }
+
+    /// The latest bands the view retuned an equalizer to, for a running
+    /// take, if it has retuned one.
+    pub(super) fn tuned(&self) -> Option<Tune> {
+        self.tunes.borrow().clone()
     }
 
     /// The commands the view sent since this was last asked, oldest first.

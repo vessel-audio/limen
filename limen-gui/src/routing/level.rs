@@ -19,7 +19,6 @@ use super::diagram::CAPTION;
 use super::eq::shown_bands;
 use super::setting::{Level, Param};
 use crate::app::AppView;
-use crate::bridge::AudioRequest;
 
 /// A level's slider, and what follows it.
 struct Fader {
@@ -103,10 +102,7 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
                                     bands,
                                     enabled: true,
                                     ..
-                                }) => Some(AudioRequest::Tune {
-                                    node: eq,
-                                    bands: shown_bands(this, eq, bands, cx),
-                                }),
+                                }) => this.retunes.tune(eq, shown_bands(this, eq, bands, cx)),
                                 // Switched off, it is not heard, however its
                                 // bands are set.
                                 Some(
@@ -115,8 +111,9 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
                                     | Step::Gain { .. }
                                     | Step::Parallel { .. },
                                 )
-                                | None => None,
+                                | None => {}
                             }
+                            None
                         }
                         (true, Level::Gain(_) | Level::Branch(..)) => None,
                         (false, Level::Gain(_) | Level::Branch(..) | Level::Band(..)) => {

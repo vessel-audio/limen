@@ -30,6 +30,8 @@ pub const LEVEL_BARS: usize = 64;
 pub struct AppView {
     pub model: GuiState,
     pub commands: mpsc::Sender<BridgeCommand>,
+    /// Where the bands an equalizer is dragged to go, for a running take.
+    pub retunes: crate::bridge::Retunes,
     pub paths: Paths,
     pub page: Page,
     pub selected_backend: Backend,
@@ -134,6 +136,7 @@ impl AppView {
     pub fn new(
         paths: Paths,
         commands: mpsc::Sender<BridgeCommand>,
+        retunes: crate::bridge::Retunes,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -196,6 +199,7 @@ impl AppView {
         Self {
             model: GuiState::default(),
             commands,
+            retunes,
             paths,
             page: Page::Dictation,
             // The platform default until the daemon's snapshot says otherwise.

@@ -70,7 +70,7 @@ pub fn run(paths: Paths, models: Arc<dyn ModelBackend>) -> Result<()> {
     };
     #[cfg(not(target_os = "macos"))]
     let host = DaemonHost::Detached;
-    let (commands, mut events, bridge_thread) = bridge::start(paths.clone(), models, host);
+    let (commands, retunes, mut events, bridge_thread) = bridge::start(paths.clone(), models, host);
     let bridge = Rc::new(RefCell::new(Some(bridge_thread)));
     let quit_bridge = Rc::clone(&bridge);
     let opened = Rc::new(RefCell::new(None));
@@ -112,7 +112,8 @@ pub fn run(paths: Paths, models: Arc<dyn ModelBackend>) -> Result<()> {
         }
         match gpui_kit::open_window(window_options(), cx, |window, cx| {
             cx.new(|cx| {
-                let app = app::AppView::new(paths.clone(), commands.clone(), window, cx);
+                let app =
+                    app::AppView::new(paths.clone(), commands.clone(), retunes.clone(), window, cx);
                 cx.spawn(async move |this, cx| {
                     while let Some(event) = events.recv().await {
                         let _ = this.update(cx, |window: &mut app::AppView, cx| {

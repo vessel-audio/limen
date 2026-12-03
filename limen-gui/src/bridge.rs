@@ -29,6 +29,9 @@ use lifecycle::{
 };
 pub use models::ModelRequest;
 pub use network::NetworkRequest;
+pub use tune::Retunes;
+#[cfg(test)]
+pub(crate) use tune::Tune;
 
 /// Commands sent from the GPUI thread to the bridge.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,10 +201,12 @@ pub fn start(
     host: DaemonHost,
 ) -> (
     mpsc::Sender<BridgeCommand>,
+    Retunes,
     mpsc::Receiver<BridgeEvent>,
     BridgeThread,
 ) {
     let (commands, command_rx) = mpsc::channel(32);
+    let (tuner, retunes, following) = tune::Tuner::new(paths.clone());
     let (events, event_rx) = mpsc::channel(64);
     let (quit, quit_rx) = oneshot::channel();
     let thread = std::thread::Builder::new()
@@ -211,7 +216,6 @@ pub fn start(
                 .enable_all()
                 .build()
                 .expect("bridge runtime");
-            let (tuner, following) = tune::Tuner::new(paths.clone());
             let env = Env {
                 paths,
                 models,
@@ -236,7 +240,7 @@ pub fn start(
             });
         })
         .expect("failed to spawn bridge thread");
-    (commands, event_rx, BridgeThread { quit, thread })
+    (commands, retunes, event_rx, BridgeThread { quit, thread })
 }
 
 #[derive(Debug, Clone, Copy)]
