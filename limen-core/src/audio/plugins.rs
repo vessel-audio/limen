@@ -27,6 +27,8 @@ use crate::config::{
 };
 use crate::ipc::audio::{AudioGraphView, NodeStatus};
 
+mod held;
+
 /// How long a plugin may take to process a block before it counts as failed.
 const DEADLINE: Duration = Duration::from_millis(50);
 
@@ -142,6 +144,26 @@ impl Processor for Unavailable {
     fn process(&mut self, _: usize, _: &[f32], _: &mut [f32]) -> Result<(), ProcessError> {
         Err(ProcessError(self.reason.clone()))
     }
+}
+
+/// `rack` as a graph of `processors`, one for each of its plugins, whose
+/// channels decide how the rack wires them.
+fn wire(
+    rack: &Rack,
+    processors: HashMap<NodeId, Box<dyn Processor>>,
+) -> Result<CompiledGraph, GraphError> {
+    let layouts = processors
+        .iter()
+        .map(|(node, processor)| (*node, processor.layout()))
+        .collect::<HashMap<_, _>>();
+    let spec = rack.to_graph(&|node| {
+        layouts.get(&node).copied().unwrap_or(PortLayout {
+            main_inputs: 1,
+            sidechain_inputs: 0,
+            outputs: 1,
+        })
+    });
+    CompiledGraph::compile(&spec, GRAPH_CONFIG, processors)
 }
 
 /// What a plugin that is not loaded counts as: one channel in and out, and
@@ -365,18 +387,7 @@ impl PluginChains {
                 (node, self.processor(state, node, plugin, stand_in))
             })
             .collect::<HashMap<_, _>>();
-        let layouts = processors
-            .iter()
-            .map(|(node, processor)| (*node, processor.layout()))
-            .collect::<HashMap<_, _>>();
-        let spec = rack.to_graph(&|node| {
-            layouts.get(&node).copied().unwrap_or(PortLayout {
-                main_inputs: 1,
-                sidechain_inputs: 0,
-                outputs: 1,
-            })
-        });
-        CompiledGraph::compile(&spec, GRAPH_CONFIG, processors)
+        wire(rack, processors)
     }
 
     fn shared(&self, node: NodeId, loaded: &Loaded) -> Option<Shared> {
@@ -574,12 +585,13 @@ impl PluginChains {
     /// Save `rack` for the next take on, after checking it, loading its
     /// plugins, and checking that it can be built. Nothing is saved when it
     /// cannot. Saving again is also what lets a plugin that failed to load be
-    /// tried again.
+    /// tried again. While a take holds the plugins, only a rack that keeps
+    /// them as they are is saved, and their workers are left alone.
     pub(crate) fn set_graph(&self, rack: Rack) -> Result<AudioGraphView, String> {
         rack.validate().map_err(|error| error.to_string())?;
         let mut state = self.lock();
         if state.loaded.values().any(Loaded::in_use) {
-            return Err("a recording is using the plugins; try again once it ends".to_string());
+            return self.save_while_held(rack, &state);
         }
         // Saving again is how a plugin that was left out is tried again.
         let (disabled, crashes) = (
@@ -671,7 +683,7 @@ mod tests {
     use super::PluginChains;
     use crate::config::{Paths, load_rack, save_rack};
 
-    fn scratch(name: &str) -> Paths {
+    pub(super) fn scratch(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("limen-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -683,11 +695,11 @@ mod tests {
         }
     }
 
-    fn registry(paths: Paths) -> std::sync::Arc<PluginChains> {
+    pub(super) fn registry(paths: Paths) -> std::sync::Arc<PluginChains> {
         PluginChains::new(paths, |_, _| {})
     }
 
-    fn plugin_of(bundle: String, sidechain: Sidechain) -> Step {
+    pub(super) fn plugin_of(bundle: String, sidechain: Sidechain) -> Step {
         Step::Plugin {
             id: 2,
             plugin: PluginRef {
@@ -700,7 +712,7 @@ mod tests {
         }
     }
 
-    fn plugin_rack_of(bundle: String) -> Rack {
+    pub(super) fn plugin_rack_of(bundle: String) -> Rack {
         Rack {
             steps: vec![plugin_of(bundle, Sidechain::Off)],
         }
