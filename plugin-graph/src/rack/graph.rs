@@ -78,11 +78,17 @@ impl Builder<'_> {
                 self.wire(tap, port(*id, 0));
                 port(*id, 0)
             }
-            Step::Eq { id, bands, .. } => {
+            // Switched off, it has no bands, which pass the signal on exactly.
+            Step::Eq {
+                id, enabled, bands, ..
+            } => {
                 self.nodes.push(node(
                     *id,
                     NodeKind::Eq {
-                        bands: bands.clone(),
+                        bands: match enabled {
+                            true => bands.clone(),
+                            false => Vec::new(),
+                        },
                     },
                 ));
                 self.wire(tap, port(*id, 0));

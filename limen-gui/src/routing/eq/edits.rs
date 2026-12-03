@@ -18,6 +18,7 @@ impl RoutingState {
         let step = Step::Eq {
             id: self.fresh_step()?,
             name: (name != plain).then_some(name),
+            enabled: true,
             bands: starting_bands(),
         };
         self.put(step, place)
@@ -94,6 +95,7 @@ mod tests {
             steps: vec![Step::Eq {
                 id: 2,
                 name: None,
+                enabled: true,
                 bands: starting_bands(),
             }],
         };
@@ -127,6 +129,7 @@ mod tests {
                 Some(Step::Eq {
                     id: 3,
                     name: Some("EQ-1".to_string()),
+                    enabled: true,
                     bands: starting_bands(),
                 }),
                 Some(3)
@@ -153,6 +156,7 @@ mod tests {
             vec![Step::Eq {
                 id: 2,
                 name: None,
+                enabled: true,
                 bands,
             }]
         );
@@ -185,6 +189,7 @@ mod tests {
                 vec![Step::Eq {
                     id: 2,
                     name: None,
+                    enabled: true,
                     bands,
                 }]
             )
@@ -205,6 +210,7 @@ mod tests {
                 vec![Step::Eq {
                     id: 2,
                     name: None,
+                    enabled: true,
                     bands: louder,
                 }]
             )

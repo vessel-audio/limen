@@ -171,6 +171,7 @@ mod tests {
             steps: vec![Step::Eq {
                 id: 2,
                 name: None,
+                enabled: true,
                 bands: starting_bands(),
             }],
         };

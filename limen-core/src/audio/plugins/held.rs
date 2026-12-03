@@ -73,6 +73,7 @@ mod tests {
         Step::Eq {
             id: 3,
             name: None,
+            enabled: true,
             bands: starting_bands(),
         }
     }

@@ -76,8 +76,8 @@ pub(super) fn step_menu(
                 Act::Sidechain,
             ),
         ],
-        // Opened in a window of its own, as a plugin's editor is.
-        Step::Eq { .. } => vec![
+        // Opened in a window of its own, and switched off, as a plugin is.
+        Step::Eq { enabled, .. } => vec![
             entry(
                 "edit",
                 rust_i18n::t!("routing.edit").to_string(),
@@ -89,6 +89,12 @@ pub(super) fn step_menu(
                 rust_i18n::t!("routing.rename").to_string(),
                 false,
                 Act::Rename,
+            ),
+            entry(
+                "enabled",
+                rust_i18n::t!("routing.enabled").to_string(),
+                *enabled,
+                Act::Enabled,
             ),
         ],
         Step::Gain { .. } => vec![entry(

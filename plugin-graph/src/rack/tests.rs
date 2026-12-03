@@ -272,6 +272,7 @@ fn a_rack_with_repeated_reserved_or_lone_steps_is_refused() {
             rack(vec![Step::Eq {
                 id: 3,
                 name: None,
+                enabled: true,
                 bands: vec![Band {
                     q: 0.,
                     ..starting_bands()[0]
@@ -497,6 +498,7 @@ fn a_nested_rack_keeps_its_shape_through_toml() {
                             vec![Step::Eq {
                                 id: 5,
                                 name: Some("Voice".to_string()),
+                                enabled: true,
                                 bands: starting_bands(),
                             }],
                         ],
@@ -527,6 +529,7 @@ fn an_equalizer_in_the_rack_changes_a_tone_as_its_response_says_at_the_graphs_ra
     let spec = rack(vec![Step::Eq {
         id: 2,
         name: None,
+        enabled: true,
         bands: bands.clone(),
     }])
     .to_graph(&|_| unreachable!());
@@ -610,6 +613,7 @@ fn equalized(bands: Vec<Band>) -> CompiledGraph {
         Step::Eq {
             id: 3,
             name: None,
+            enabled: true,
             bands,
         },
     ])
@@ -661,6 +665,7 @@ fn equalizers_are_found_at_any_depth() {
     let eq = |id| Step::Eq {
         id,
         name: None,
+        enabled: true,
         bands: bell(id as f32),
     };
     let nested = rack(vec![
@@ -680,4 +685,55 @@ fn equalizers_are_found_at_any_depth() {
             (7, seven.as_slice())
         ]
     );
+}
+
+#[test]
+fn an_equalizer_saved_before_it_could_be_switched_off_is_on() {
+    let saved: Rack = toml::from_str(
+        r#"
+[[steps]]
+type = "eq"
+id = 2
+
+[[steps.bands]]
+shape = "bell"
+frequency = 1000.0
+gain_db = 12.0
+q = 1.4
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        saved,
+        rack(vec![Step::Eq {
+            id: 2,
+            name: None,
+            enabled: true,
+            bands: bell(12.),
+        }])
+    );
+}
+
+#[test]
+fn an_equalizer_switched_off_passes_its_signal_on_exactly_and_applies_no_bands() {
+    let off = rack(vec![Step::Eq {
+        id: 2,
+        name: None,
+        enabled: false,
+        bands: bell(12.),
+    }]);
+    let mut graph = CompiledGraph::compile(
+        &off.to_graph(&|_| unreachable!()),
+        GraphConfig {
+            input_channels: 1,
+            output_channels: 1,
+            block: 480,
+            sample_rate: 48_000,
+        },
+        HashMap::new(),
+    )
+    .unwrap();
+    let tone = tone_at(1_000.);
+    let out = tuned_halfway(&mut graph, &tone, 480, |_| {});
+    assert_eq!((out, off.equalizers()), (tone, vec![(2, [].as_slice())]));
 }

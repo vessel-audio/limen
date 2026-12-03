@@ -41,6 +41,7 @@ mod plugins;
 mod routing;
 mod settings;
 mod shortcuts;
+mod switches;
 mod usage;
 
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
