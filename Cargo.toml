@@ -79,7 +79,7 @@ zbus = { version = "6.1.0", default-features = false, features = [
 # macOS backends (limen-core, cfg(target_os = "macos") only).
 cpal = "0.17"
 enigo = { version = "0.6", default-features = false }
-global-hotkey = "0.7"
+global-hotkey = "0.10"
 core-foundation = "0.10"
 crossbeam-channel = "0.5"
 # AppKit bindings for the menu-bar status item and the main menu's system
