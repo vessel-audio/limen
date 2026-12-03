@@ -98,7 +98,7 @@ about.menu: About
 connection.online: Service ready
 nav.routing: Audio routing
 routing.title: Audio routing
-routing.hint: "Route your voice through plugins before it is transcribed. Hover a step for + to add a plugin beside it, and drag steps to arrange them in series or in parallel. Changes apply from the next recording."
+routing.hint: "Route your voice through plugins before it is transcribed. Hover a step for + to add a plugin beside it, and drag steps to arrange them in series or in parallel. Changes apply from the next recording; an equalizer's bands are heard at once."
 routing.add_gain: Add gain
 routing.scanning: Reading the plugin list…
 routing.no_plugins: No effect plugins in your list. Add some in Settings → Plugins.

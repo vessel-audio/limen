@@ -95,6 +95,8 @@ pub struct AppView {
     pub routing_levels: crate::routing::Levels,
     /// Where the equalizers are edited: their windows, and the panel.
     pub routing_editors: crate::routing::Editors,
+    /// What the equalizers of a running take hear, as their editors show it.
+    pub routing_analyzers: crate::routing::Analyzers,
     /// The routing page's text fields: a step's name, and a preset's.
     pub routing_inputs: crate::routing::Inputs,
     /// The test recording being played, if any.
@@ -252,6 +254,7 @@ impl AppView {
             routing_picker,
             routing_levels: crate::routing::Levels::default(),
             routing_editors: crate::routing::Editors::default(),
+            routing_analyzers: crate::routing::Analyzers::default(),
             routing_inputs,
             playing: None,
             usage: crate::pages::UsageState::default(),
@@ -310,6 +313,8 @@ impl AppView {
         }
         let actions = self.apply_event(event);
         self.update_level_tracking(level_event);
+        self.routing_analyzers
+            .follow(&self.model.spectra, Instant::now());
         actions
     }
 
