@@ -73,8 +73,19 @@ impl Builder<'_> {
                     _ => port(*id, 0),
                 }
             }
-            Step::Gain { id, db, .. } => {
-                self.nodes.push(node(*id, NodeKind::Gain { db: *db }));
+            // Switched off, it is at 0 dB, which passes the signal on.
+            Step::Gain {
+                id, enabled, db, ..
+            } => {
+                self.nodes.push(node(
+                    *id,
+                    NodeKind::Gain {
+                        db: match enabled {
+                            true => *db,
+                            false => 0.,
+                        },
+                    },
+                ));
                 self.wire(tap, port(*id, 0));
                 port(*id, 0)
             }

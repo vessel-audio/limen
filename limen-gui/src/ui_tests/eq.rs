@@ -31,6 +31,7 @@ fn gain(name: Option<&str>) -> Step {
     Step::Gain {
         id: 4,
         name: name.map(str::to_string),
+        enabled: true,
         db: -3.,
     }
 }

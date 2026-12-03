@@ -191,6 +191,7 @@ mod tests {
         rack.steps.push(Step::Gain {
             id: 4,
             name: gain.map(str::to_string),
+            enabled: true,
             db: 0.,
         });
         rack

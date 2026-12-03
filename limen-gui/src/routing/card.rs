@@ -4,8 +4,7 @@
 //! dragged from; its name; and the wrench and "×" in the corner, all always
 //! there. Under the name, and starting where it does, a plugin's status
 //! pills, a gain's slider, or the curve an equalizer's bands make, and at the
-//! end of that line, under the "×", a plugin's or an equalizer's on/off
-//! switch, always there too. Hovered, a darker hairline and the "+" on its
+//! end of that line, under the "×", its on/off switch, always there too. Hovered, a darker hairline and the "+" on its
 //! sides and under it.
 
 use gpui_kit::accesskit::Toggled;
@@ -236,8 +235,8 @@ pub(super) fn card(
     // place, its name, and what is under it, faded.
     let switched = match step {
         Step::Plugin { plugin, .. } => Some(plugin.enabled),
-        Step::Eq { enabled, .. } => Some(*enabled),
-        Step::Gain { .. } | Step::Parallel { .. } => None,
+        Step::Eq { enabled, .. } | Step::Gain { enabled, .. } => Some(*enabled),
+        Step::Parallel { .. } => None,
     };
     let (ink, faded) = match switched {
         Some(true) | None => (theme.foreground, 1.),
@@ -260,15 +259,11 @@ pub(super) fn card(
                 })),
         )
     });
-    // Under the name, a gain's slider, kept as clear of the "+" on the right
-    // edge as of the one on the left, and above the one under the card, so
-    // that pressing its thumb never reaches them; or a plugin's status.
+    // Under the name, a gain's slider, kept above the "+" under the card so
+    // that pressing its thumb never reaches it, and clear of the one on the
+    // right edge by the switch after it; or a plugin's status.
     let detail = match step {
-        // Past the card's own 16px on the right, as far in as it starts on
-        // the left.
-        Step::Gain { id, .. } => {
-            fader(view, Level::Gain(*id), called.clone(), cx).pr(px(LEAD - 16.))
-        }
+        Step::Gain { id, .. } => fader(view, Level::Gain(*id), called.clone(), cx).opacity(faded),
         // What its bands do at a glance; it is edited in its window or panel.
         Step::Eq { id, bands, .. } => div().relative().h(px(20.)).opacity(faded).child(response(
             shown_bands(view, *id, bands, cx),

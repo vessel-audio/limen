@@ -318,6 +318,7 @@ impl RoutingState {
         let step = Step::Gain {
             id: self.fresh_step()?,
             name: (name != plain).then_some(name),
+            enabled: true,
             db: 0.,
         };
         self.put(step, place)
@@ -372,13 +373,13 @@ impl RoutingState {
         })
     }
 
-    /// Turn a plugin or an equalizer on or off; off passes its signal
-    /// through.
+    /// Turn a plugin, an equalizer, or a gain on or off; off passes its
+    /// signal through.
     pub fn toggle_enabled(&mut self, id: StepId) -> Option<AudioRequest> {
         self.edit_step(id, |step| match step {
             Step::Plugin { plugin, .. } => plugin.enabled = !plugin.enabled,
-            Step::Eq { enabled, .. } => *enabled = !*enabled,
-            Step::Gain { .. } | Step::Parallel { .. } => {}
+            Step::Eq { enabled, .. } | Step::Gain { enabled, .. } => *enabled = !*enabled,
+            Step::Parallel { .. } => {}
         })
     }
 
@@ -648,6 +649,7 @@ mod tests {
                     steps: vec![Step::Gain {
                         id: 2,
                         name: None,
+                        enabled: true,
                         db: 5.,
                     }]
                 })

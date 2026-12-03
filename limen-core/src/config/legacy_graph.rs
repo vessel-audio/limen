@@ -65,6 +65,7 @@ pub(super) fn rack_of(graph: &GraphSpec) -> Option<Rack> {
                 NodeKind::Gain { db } => Step::Gain {
                     id: next,
                     name: None,
+                    enabled: true,
                     db: *db,
                 },
                 NodeKind::Eq { bands } => Step::Eq {
@@ -178,6 +179,7 @@ mod tests {
                         Step::Gain {
                             id: 7,
                             name: None,
+                            enabled: true,
                             db: -3.,
                         },
                     ]
