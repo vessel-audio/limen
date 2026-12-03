@@ -30,6 +30,7 @@ mod dictation;
 mod eq;
 mod history;
 mod lifecycle;
+mod live;
 mod model_discovery;
 mod model_forms;
 mod model_support;
@@ -46,7 +47,10 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use gpui_kit::test::{ElementSnapshot, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, Pixels, Point, ScrollDelta, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext, Entity, InputEvent, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, TestAppContext, point,
+};
 use limen_core::{Paths, StateSnapshot};
 use tokio::sync::mpsc;
 
@@ -276,6 +280,72 @@ impl<'a> Ui<'a> {
     /// Drag the pointer between two window positions, then settle.
     pub(super) fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
         self.act(|window, cx| window.drag(from, to, cx));
+    }
+
+    /// Drag the pointer between two window positions as a person does: each
+    /// event dispatched and settled on its own, so what follows one runs
+    /// before the next, as it does in the app. Returns what was sent before
+    /// the button came up.
+    pub(super) fn drag_by_hand(
+        &mut self,
+        from: Point<Pixels>,
+        to: Point<Pixels>,
+    ) -> Vec<BridgeCommand> {
+        let modifiers = Modifiers::default();
+        self.act(|window, cx| {
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: from,
+                    pressed_button: None,
+                    modifiers,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: from,
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        (1..=4).for_each(|step| {
+            let fraction = step as f32 / 4.;
+            let position = point(
+                from.x + (to.x - from.x) * fraction,
+                from.y + (to.y - from.y) * fraction,
+            );
+            self.act(|window, cx| {
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            });
+        });
+        let held = self.sent();
+        self.act(|window, cx| {
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers,
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        held
     }
 
     /// Press a key, such as "tab" or "cmd-a", on the focused element, then

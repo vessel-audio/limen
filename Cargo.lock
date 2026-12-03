@@ -4742,6 +4742,7 @@ dependencies = [
  "parametric-eq",
  "plugin-graph",
  "rust-i18n",
+ "serde_json",
  "tokio",
  "tracing",
 ]

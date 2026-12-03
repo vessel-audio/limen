@@ -4,6 +4,7 @@ mod audio;
 mod lifecycle;
 mod models;
 mod network;
+mod tune;
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -170,6 +171,8 @@ pub(crate) struct Env {
     pub(crate) host: DaemonHost,
     /// The sign-in under way, which another sign-in or a cancel abandons.
     pub(crate) signing: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    /// The bands of the equalizer being dragged, for the running take.
+    tunes: tokio::sync::watch::Sender<Option<tune::Tune>>,
 }
 
 /// The bridge thread, stopped over a line of its own: the command queue
@@ -208,19 +211,23 @@ pub fn start(
                 .enable_all()
                 .build()
                 .expect("bridge runtime");
+            let (tunes, tuned) = tokio::sync::watch::channel(None);
             let env = Env {
                 paths,
                 models,
                 host,
                 signing: Default::default(),
+                tunes,
             };
             runtime.block_on(async {
+                let tuning = tokio::spawn(tune::follow(env.paths.clone(), tuned));
                 // Dropping `run` wherever it waits also drops its spawn gate,
                 // which aborts a start or restart still under way.
                 tokio::select! {
                     () = run(&env, events, command_rx) => {}
                     _ = quit_rx => {}
                 }
+                tuning.abort();
                 // A daemon this process hosts must unlink its socket before
                 // the process goes away.
                 if let Err(error) = env.host.stop(&env.paths).await {

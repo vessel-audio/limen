@@ -5,11 +5,12 @@
 use limen_core::{
     AudioGraphView, Paths, PluginLibrary, TestFiles, eq_presets, request, save_eq_preset, v1,
 };
-use parametric_eq::Preset;
+use parametric_eq::{Band, Preset};
 use plugin_graph::{NodeId, Rack};
 use tokio::sync::mpsc;
 
 use super::lifecycle::is_outdated;
+use super::tune::Tune;
 use super::{BridgeEvent, Env};
 
 /// What is asked of the plugin library. Only a scan, adding a bundle or
@@ -61,8 +62,12 @@ pub enum PresetRequest {
 pub enum AudioRequest {
     /// Read the saved routing and the state of its plugins.
     Get { id: u64 },
-    /// Save a routing, for the next take on.
+    /// Save a routing, for the next take on, and for a take that is
+    /// running as far as its equalizers go.
     Set { id: u64, rack: Rack },
+    /// Retune the equalizer `node` of a take that is running, as its band is
+    /// dragged; nothing is saved, and nothing comes back.
+    Tune { node: NodeId, bands: Vec<Band> },
     /// Something about the plugin library.
     Library { id: u64, request: LibraryRequest },
     /// Show a plugin's own editor on the daemon's display.
@@ -75,40 +80,46 @@ pub enum AudioRequest {
 
 /// Start `audio` off the bridge loop; its reply arrives on `events`.
 pub(super) fn handle(env: &Env, events: &mpsc::Sender<BridgeEvent>, audio: AudioRequest) {
-    let (paths, events) = (env.paths.clone(), events.clone());
+    let (paths, events, tunes) = (env.paths.clone(), events.clone(), env.tunes.clone());
     tokio::spawn(async move {
         let event = match audio {
-            AudioRequest::Get { id } => BridgeEvent::AudioGraph {
+            AudioRequest::Get { id } => Some(BridgeEvent::AudioGraph {
                 id,
                 result: graph(request(&paths, &v1::Request::AudioGraphGet).await),
-            },
-            AudioRequest::Set { id, rack } => BridgeEvent::AudioGraph {
+            }),
+            AudioRequest::Set { id, rack } => Some(BridgeEvent::AudioGraph {
                 id,
                 result: graph(request(&paths, &v1::Request::AudioGraphSet { rack }).await),
-            },
+            }),
+            AudioRequest::Tune { node, bands } => {
+                tunes.send_replace(Some(Tune { node, bands }));
+                None
+            }
             AudioRequest::Library {
                 id,
                 request: wanted,
-            } => BridgeEvent::AudioLibrary {
+            } => Some(BridgeEvent::AudioLibrary {
                 id,
                 result: library(request(&paths, &wanted.into()).await),
-            },
-            AudioRequest::OpenEditor { node } => BridgeEvent::AudioEditor {
+            }),
+            AudioRequest::OpenEditor { node } => Some(BridgeEvent::AudioEditor {
                 result: ok(request(&paths, &v1::Request::AudioEditorOpen { node }).await),
-            },
-            AudioRequest::Test { id, seconds } => BridgeEvent::AudioTest {
+            }),
+            AudioRequest::Test { id, seconds } => Some(BridgeEvent::AudioTest {
                 id,
                 result: test(request(&paths, &v1::Request::AudioTest { seconds }).await),
-            },
+            }),
             AudioRequest::Presets {
                 id,
                 request: wanted,
-            } => BridgeEvent::AudioPresets {
+            } => Some(BridgeEvent::AudioPresets {
                 id,
                 result: presets(paths, wanted).await,
-            },
+            }),
         };
-        let _ = events.send(event).await;
+        if let Some(event) = event {
+            let _ = events.send(event).await;
+        }
     });
 }
 

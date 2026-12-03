@@ -76,6 +76,15 @@ impl DictationActor {
             Request::AudioEditorOpen { node } => {
                 blocking(reply, move || audio.open_editor(node).map(|()| Reply::Ok))
             }
+            // Only the bands to follow change hands here; the running take
+            // picks them up itself.
+            Request::AudioEqTune { node, bands } => {
+                let _ = reply.send(
+                    audio
+                        .tune(node, bands)
+                        .map_or_else(|message| error(&message), |()| Reply::Ok),
+                );
+            }
             Request::Subscribe
             | Request::Shutdown
             | Request::ClearHistory

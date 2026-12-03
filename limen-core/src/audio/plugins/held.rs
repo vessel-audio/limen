@@ -1,8 +1,9 @@
 //! Saving the routing while a take or a test holds the plugins. A rack that
 //! keeps every plugin as the saved one has it is saved without touching
 //! their workers, which the take goes on running: a gain, an equalizer, or
-//! the way the steps are arranged can change then, for the next take. A rack
-//! that adds, removes, or changes a plugin waits for the take to end.
+//! the way the steps are arranged can change then, for the next take, the
+//! equalizers' bands at once. A rack that adds, removes, or changes a plugin
+//! waits for the take to end.
 
 use std::collections::HashMap;
 
@@ -54,6 +55,7 @@ impl PluginChains {
             .collect();
         wire(&rack, stand_ins).map_err(|error| error.to_string())?;
         save_rack(&self.paths, &rack).map_err(|error| format!("{error:#}"))?;
+        self.retune(&rack);
         Ok(self.describe(rack, state))
     }
 }

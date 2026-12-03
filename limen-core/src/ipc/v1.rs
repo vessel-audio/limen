@@ -22,6 +22,7 @@
 //! | `{"v":1,"type":"audio_library_restore"}` | `{"type":"audio_library",...}`, after a scan |
 //! | `{"v":1,"type":"audio_graph_get"}`       | `{"type":"audio_graph",...}`             |
 //! | `{"v":1,"type":"audio_graph_set",...}`   | `{"type":"audio_graph",...}`, next take  |
+//! | `{"v":1,"type":"audio_eq_tune",...}`     | `{"type":"ok"}`, heard in the take at once |
 //! | `{"v":1,"type":"audio_editor_open",...}` | `{"type":"ok"}`, once the window opens   |
 //! | `{"v":1,"type":"audio_test","seconds":N}`| `{"type":"audio_test",...}` after N s    |
 //! | anything that fails                      | `{"type":"error","message":"..."}`       |
@@ -32,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
+use parametric_eq::Band;
 use plugin_graph::{NodeId, Rack};
 
 use super::Command;
@@ -111,10 +113,16 @@ pub enum Request {
     AudioLibraryRestore,
     /// Read the routing and the state of its plugins.
     AudioGraphGet,
-    /// Save a routing, loading its plugins, for the next take on. Refused
-    /// while a take is using the plugins, or when the routing cannot be
-    /// used; nothing is saved then.
+    /// Save a routing, loading its plugins, for the next take on; its
+    /// equalizers are heard in a take that is running at once. While a take
+    /// is using the plugins, only a routing that keeps them as they are is
+    /// saved. Refused, and nothing saved, otherwise or when the routing
+    /// cannot be used.
     AudioGraphSet { rack: Rack },
+    /// Retune the equalizer `node` of a take that is running, saving
+    /// nothing, as an editor does while a band is dragged. Refused when a
+    /// band cannot make a filter.
+    AudioEqTune { node: NodeId, bands: Vec<Band> },
     /// Open a plugin's own editor window on the daemon's display.
     AudioEditorOpen { node: NodeId },
     /// Record the microphone for this many seconds, and answer with it
@@ -192,6 +200,9 @@ pub(super) async fn answer(text: &str, commands: &mpsc::Sender<Command>) -> Acti
                     (Command::Stop { delivery, reply }, super::CONN_TIMEOUT)
                 }
                 Request::Hold { edge } => (Command::Hold(edge, reply), super::CONN_TIMEOUT),
+                Request::AudioEqTune { .. } => {
+                    (Command::Audio(request, reply), super::CONN_TIMEOUT)
+                }
                 Request::ShortcutRebind => (Command::ShortcutRebind(reply), REBIND_REPLY_TIMEOUT),
                 Request::ShortcutStatus => (Command::ShortcutStatus(reply), super::CONN_TIMEOUT),
                 Request::ProviderReload => (Command::ProviderReload(reply), super::CONN_TIMEOUT),
@@ -313,6 +324,10 @@ mod tests {
             },
             Request::AudioEditorOpen { node: 2 },
             Request::AudioTest { seconds: 5 },
+            Request::AudioEqTune {
+                node: 2,
+                bands: parametric_eq::starting_bands(),
+            },
         ];
         let lines = requests
             .clone()

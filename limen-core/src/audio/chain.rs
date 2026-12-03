@@ -7,6 +7,7 @@ use std::sync::Arc;
 use plugin_graph::{CompiledGraph, Failure, GraphConfig, Resampler};
 use tokio::sync::{mpsc, watch};
 
+use super::tuning::Tuning;
 use super::{Level, Meter, SAMPLE_RATE};
 
 /// The rate the graph runs at, which an editor draws an equalizer's curve
@@ -49,6 +50,8 @@ pub(crate) struct Chain {
     fed: usize,
     emitted: usize,
     hook: Option<FailureHook>,
+    /// The bands its equalizers follow while it runs.
+    tuning: Option<watch::Receiver<Tuning>>,
 }
 
 impl Chain {
@@ -62,6 +65,7 @@ impl Chain {
             fed: 0,
             emitted: 0,
             hook: None,
+            tuning: None,
         }
     }
 
@@ -71,8 +75,25 @@ impl Chain {
         self
     }
 
+    /// Retune its equalizers as `tuning` says, from the next chunk on.
+    pub fn with_tuning(mut self, tuning: watch::Receiver<Tuning>) -> Self {
+        self.tuning = Some(tuning);
+        self
+    }
+
     /// Run `samples` through the graph and down to 16 kHz.
     fn run(&mut self, samples: &[f32]) -> Vec<f32> {
+        // Bands retuned since the last chunk are heard from this one on.
+        if let Some(tuning) = self
+            .tuning
+            .as_mut()
+            .filter(|tuning| tuning.has_changed().unwrap_or(false))
+        {
+            tuning
+                .borrow_and_update()
+                .iter()
+                .for_each(|(node, bands)| self.graph.tune(*node, bands));
+        }
         self.pending.extend_from_slice(samples);
         let whole = self.pending.len() / GRAPH_BLOCK * GRAPH_BLOCK;
         let mut converted = Vec::new();
@@ -293,6 +314,61 @@ mod tests {
             out.len()
         });
         assert_eq!(lengths, [16_000, 15_999, 33, 0]);
+    }
+
+    #[test]
+    fn an_equalizer_retuned_mid_take_is_heard_from_the_next_chunk() {
+        use parametric_eq::{Band, Shape};
+        use plugin_graph::{Rack, Step};
+
+        use crate::audio::tuning::Tuning;
+
+        let bell = |gain_db| {
+            vec![Band {
+                shape: Shape::Bell,
+                frequency: 1_000.,
+                gain_db,
+                q: 1.4,
+                enabled: true,
+            }]
+        };
+        let rack = Rack {
+            steps: vec![Step::Eq {
+                id: 2,
+                name: None,
+                bands: bell(0.),
+            }],
+        };
+        let graph = CompiledGraph::compile(
+            &rack.to_graph(&|_| unreachable!()),
+            GRAPH_CONFIG,
+            HashMap::new(),
+        )
+        .unwrap();
+        let (live, tuning) = watch::channel(Tuning::new());
+        let mut chain = Chain::new(graph).with_tuning(tuning);
+        let tone = (0..48_000)
+            .map(|frame| (std::f32::consts::TAU * 1_000. * frame as f32 / 48_000.).sin() * 0.1)
+            .collect::<Vec<_>>();
+        // The level of the last half of a second's chunks, in whole decibels
+        // against the tone's.
+        let level = |chain: &mut Chain| {
+            let out = tone
+                .chunks(4_800)
+                .flat_map(|chunk| chain.feed(chunk))
+                .collect::<Vec<_>>();
+            let rms = |samples: &[f32]| {
+                (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+            };
+            let heard = out[out.len() / 2..]
+                .iter()
+                .map(|sample| f32::from(*sample) / 32_767.)
+                .collect::<Vec<_>>();
+            (20. * (rms(&heard) / rms(&tone)).log10()).round()
+        };
+        let flat = level(&mut chain);
+        live.send_replace(Tuning::from([(2, bell(12.))]));
+        assert_eq!((flat, level(&mut chain)), (0., 12.));
     }
 
     #[test]
