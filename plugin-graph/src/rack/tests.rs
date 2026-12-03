@@ -175,6 +175,7 @@ fn steps_in_series_run_one_after_another() {
             Step::Gain {
                 id: 3,
                 name: None,
+                enabled: true,
                 db: 0.,
             },
             plugin(4),
@@ -266,6 +267,7 @@ fn a_rack_with_repeated_reserved_or_lone_steps_is_refused() {
             rack(vec![Step::Gain {
                 id: 2,
                 name: None,
+                enabled: true,
                 db: f32::NAN
             }])
             .validate(),
@@ -493,6 +495,7 @@ fn a_nested_rack_keeps_its_shape_through_toml() {
                             vec![Step::Gain {
                                 id: 4,
                                 name: None,
+                                enabled: true,
                                 db: -3.,
                             }],
                             vec![Step::Eq {
@@ -608,6 +611,7 @@ fn equalized(bands: Vec<Band>) -> CompiledGraph {
         Step::Gain {
             id: 2,
             name: None,
+            enabled: true,
             db: 0.,
         },
         Step::Eq {
@@ -688,9 +692,14 @@ fn equalizers_are_found_at_any_depth() {
 }
 
 #[test]
-fn an_equalizer_saved_before_it_could_be_switched_off_is_on() {
+fn a_gain_and_an_equalizer_saved_before_they_could_be_switched_off_are_on() {
     let saved: Rack = toml::from_str(
         r#"
+[[steps]]
+type = "gain"
+id = 3
+db = -3.0
+
 [[steps]]
 type = "eq"
 id = 2
@@ -705,13 +714,32 @@ q = 1.4
     .unwrap();
     assert_eq!(
         saved,
-        rack(vec![Step::Eq {
-            id: 2,
-            name: None,
-            enabled: true,
-            bands: bell(12.),
-        }])
+        rack(vec![
+            Step::Gain {
+                id: 3,
+                name: None,
+                enabled: true,
+                db: -3.,
+            },
+            Step::Eq {
+                id: 2,
+                name: None,
+                enabled: true,
+                bands: bell(12.),
+            }
+        ])
     );
+}
+
+#[test]
+fn a_gain_switched_off_passes_its_signal_on_exactly() {
+    let off = rack(vec![Step::Gain {
+        id: 2,
+        name: None,
+        enabled: false,
+        db: -20.,
+    }]);
+    assert_eq!(run(&off, vec![]), (RAMP.to_vec(), 0));
 }
 
 #[test]

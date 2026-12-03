@@ -216,6 +216,7 @@ fn the_plus_on_each_side_and_under_a_plugin_adds_before_it_and_in_parallel_with_
                         vec![Step::Gain {
                             id: 4,
                             name: None,
+                            enabled: true,
                             db: 0.,
                         }]
                     ]
@@ -252,6 +253,7 @@ fn a_group_takes_a_new_branch_from_its_plus_and_a_dry_branch_takes_a_plugin_from
                     vec![Step::Gain {
                         id: 7,
                         name: None,
+                        enabled: true,
                         db: 0.,
                     }]
                 ]
@@ -494,6 +496,7 @@ fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_i
         rack(vec![Step::Gain {
             id: 2,
             name: None,
+            enabled: true,
             db: 0.,
         }]),
         vec![],
@@ -515,6 +518,7 @@ fn a_gain_is_saved_once_where_its_slider_is_let_go_and_goes_back_when_the_save_i
             rack(vec![Step::Gain {
                 id: 2,
                 name: None,
+                enabled: true,
                 db: 12.,
             }]),
             "+12 dB".to_string(),
@@ -530,6 +534,7 @@ fn a_double_click_on_a_levels_decibels_or_its_slider_puts_it_back_at_0_db(cx: &m
             Step::Gain {
                 id: 2,
                 name: None,
+                enabled: true,
                 db: gain,
             },
             Step::Parallel {
@@ -661,6 +666,7 @@ fn only_one_save_is_out_at_a_time_and_what_was_edited_meanwhile_follows_it(
             rack(vec![Step::Gain {
                 id: 2,
                 name: None,
+                enabled: true,
                 db: 24.,
             }])
         )

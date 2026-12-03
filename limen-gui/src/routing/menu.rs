@@ -97,12 +97,20 @@ pub(super) fn step_menu(
                 Act::Enabled,
             ),
         ],
-        Step::Gain { .. } => vec![entry(
-            "rename",
-            rust_i18n::t!("routing.rename").to_string(),
-            false,
-            Act::Rename,
-        )],
+        Step::Gain { enabled, .. } => vec![
+            entry(
+                "rename",
+                rust_i18n::t!("routing.rename").to_string(),
+                false,
+                Act::Rename,
+            ),
+            entry(
+                "enabled",
+                rust_i18n::t!("routing.enabled").to_string(),
+                *enabled,
+                Act::Enabled,
+            ),
+        ],
         Step::Parallel { .. } => Vec::new(),
     };
     let moves = [

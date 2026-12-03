@@ -161,6 +161,7 @@ mod tests {
                     Branch::of(vec![Step::Gain {
                         id: 2,
                         name: None,
+                        enabled: true,
                         db: -6.,
                     }]),
                     Branch::of(Vec::new()),
@@ -210,6 +211,7 @@ mod tests {
                     steps: vec![Step::Gain {
                         id: 2,
                         name: None,
+                        enabled: true,
                         db: -6.,
                     }]
                 },

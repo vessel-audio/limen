@@ -67,6 +67,7 @@ fn gallery() -> Rack {
             Step::Gain {
                 id: 3,
                 name: Some("Trim".to_string()),
+                enabled: true,
                 db: -3.,
             },
             Step::Parallel {
