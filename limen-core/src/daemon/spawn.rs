@@ -11,7 +11,7 @@ use futures_util::TryStreamExt;
 use tokio::process::Command;
 
 use crate::config::Paths;
-use crate::ipc::{SocketIdentity, subscribe, wire::Push};
+use crate::ipc::{SocketIdentity, subscribe, v1, wire::Push};
 use crate::shortcut::program::Program;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -94,7 +94,7 @@ pub(super) async fn wait_for_hello(
     tokio::time::timeout(READY_TIMEOUT, async {
         loop {
             still_running()?;
-            let error = match subscribe(paths).await {
+            let error = match subscribe(paths, v1::Analysis::Off).await {
                 Ok(mut stream) => match stream.try_next().await {
                     Ok(Some(Push::Hello { .. })) => return Ok(()),
                     Ok(Some(other)) => anyhow!("expected hello, received {other:?}"),

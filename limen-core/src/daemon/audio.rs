@@ -85,7 +85,7 @@ impl DictationActor {
                         .map_or_else(|message| error(&message), |()| Reply::Ok),
                 );
             }
-            Request::Subscribe
+            Request::Subscribe { .. }
             | Request::Shutdown
             | Request::ClearHistory
             | Request::Start

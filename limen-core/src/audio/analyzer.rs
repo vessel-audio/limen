@@ -140,6 +140,11 @@ fn bands(powers: &[f32]) -> Vec<i8> {
 }
 
 impl PluginChains {
+    /// What a running take's equalizers hear, as it changes.
+    pub(crate) fn spectra(&self) -> watch::Receiver<Vec<Spectrum>> {
+        self.spectra.subscribe()
+    }
+
     /// An analyzer of the equalizers of a take built from `rack`.
     pub(super) fn analyzer(&self, rack: &Rack) -> Analyzer {
         Analyzer::new(

@@ -45,13 +45,16 @@ pub async fn request(paths: &Paths, request: &v1::Request) -> Result<v1::Reply> 
     serde_json::from_str(&reply).with_context(|| format!("invalid reply from the daemon: {reply}"))
 }
 
-/// Open a long-lived subscription and parse each bounded push line.
-pub async fn subscribe(paths: &Paths) -> Result<impl Stream<Item = Result<Push>> + 'static> {
+/// Open a long-lived subscription and parse each bounded push line; with
+/// `analysis` on, it also carries what the equalizers hear.
+pub async fn subscribe(
+    paths: &Paths,
+    analysis: v1::Analysis,
+) -> Result<impl Stream<Item = Result<Push>> + 'static> {
+    let line = serde_json::to_string(&v1::Envelope::new(&v1::Request::Subscribe { analysis }))?;
     let stream = connect(paths).await?;
     let (read, mut write) = stream.into_split();
-    write
-        .write_all(b"{\"v\":1,\"type\":\"subscribe\"}\n")
-        .await?;
+    write.write_all(format!("{line}\n").as_bytes()).await?;
     write.flush().await?;
     let reader = BufReader::new(read);
     Ok(futures_util::stream::try_unfold(
@@ -152,7 +155,10 @@ mod tests {
                 .read_line(&mut request)
                 .await
                 .unwrap();
-            assert_eq!(request, "{\"v\":1,\"type\":\"subscribe\"}\n");
+            assert_eq!(
+                request,
+                "{\"v\":1,\"type\":\"subscribe\",\"analysis\":\"on\"}\n"
+            );
             stream
                 .write_all(
                     format!("{}\n", serde_json::to_string(&Push::hello()).unwrap()).as_bytes(),
@@ -186,7 +192,9 @@ mod tests {
             log_file: socket.with_extension("log"),
             cache_dir: socket.with_extension("cache"),
         };
-        let mut subscription = super::subscribe(&paths).await.unwrap();
+        let mut subscription = super::subscribe(&paths, super::v1::Analysis::On)
+            .await
+            .unwrap();
         assert!(matches!(
             subscription.try_next().await.unwrap(),
             Some(Push::Hello { protocol: 1, .. })

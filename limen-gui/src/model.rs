@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use limen_core::{DictationState, Level, ModelRole, StateSnapshot, WireSnapshot};
+use limen_core::{DictationState, Level, ModelRole, Spectrum, StateSnapshot, WireSnapshot};
 
 /// Connection and daemon-launch state shown across every page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +93,8 @@ pub enum Msg {
         take: u64,
     },
     Level(Level),
+    /// What the equalizers of a running take hear; none once it is over.
+    Spectra(Vec<Spectrum>),
 }
 
 /// Complete view-model state; tests compare it as a whole.
@@ -102,6 +104,9 @@ pub struct GuiState {
     pub warning: Option<Warning>,
     pub snapshot: Option<WireSnapshot>,
     pub level: Level,
+    /// What the equalizers of a running take hear, a dictation's or a test
+    /// recording's.
+    pub spectra: Vec<Spectrum>,
     pub daemon_version: Option<String>,
     pub daemon_pid: Option<u32>,
     pub command_error: Option<String>,
@@ -116,6 +121,7 @@ impl Default for GuiState {
             warning: None,
             snapshot: None,
             level: Level::SILENCE,
+            spectra: Vec::new(),
             daemon_version: None,
             daemon_pid: None,
             command_error: None,
@@ -146,6 +152,8 @@ impl GuiState {
                     _ => 1,
                 };
                 self.connection = Connection::Reconnecting { attempt, reason };
+                // A daemon that is gone hears nothing.
+                self.spectra = Vec::new();
                 (self, vec![Action::Reconnect])
             }
             Msg::SpawnFailed { log_tail } => {
@@ -190,6 +198,7 @@ impl GuiState {
             }
             Msg::DaemonStopped => {
                 self.connection = Connection::NotRunning;
+                self.spectra = Vec::new();
                 (self, Vec::new())
             }
             Msg::DaemonReplaced => {
@@ -222,6 +231,10 @@ impl GuiState {
             }
             Msg::Level(level) => {
                 self.level = level;
+                (self, Vec::new())
+            }
+            Msg::Spectra(spectra) => {
+                self.spectra = spectra;
                 (self, Vec::new())
             }
         }

@@ -258,8 +258,8 @@ async fn handle_conn_inner(
                 match text.starts_with('{') {
                     true => match v1::answer(text, &cmd_tx).await {
                         v1::Action::Reply(reply) => reply.to_line(),
-                        v1::Action::Subscribe => {
-                            return subscription::run(read, write, watchers).await;
+                        v1::Action::Subscribe(analysis) => {
+                            return subscription::run(read, write, watchers, analysis).await;
                         }
                         v1::Action::Shutdown => {
                             write.write_all(b"{\"type\":\"ok\"}\n").await?;

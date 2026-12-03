@@ -10,6 +10,7 @@
 //! | `{"v":1,"type":"clear_history"}`         | `{"type":"ok"}`                          |
 //! | `{"v":1,"type":"shutdown"}`              | `{"type":"ok"}`, then stop               |
 //! | `{"v":1,"type":"subscribe"}`             | hello, snapshots, and levels             |
+//! | `{"v":1,"type":"subscribe","analysis":"on"}` | and what the equalizers hear          |
 //! | `{"v":1,"type":"shortcut_rebind"}`       | `{"type":"ok"}` once the new state shows |
 //! | `{"v":1,"type":"shortcut_status"}`       | `{"type":"shortcut_status",...}`         |
 //! | `{"v":1,"type":"provider_reload"}`       | `{"type":"ok"}`, for the next take       |
@@ -69,12 +70,27 @@ pub enum Delivery {
     Keep,
 }
 
+/// Whether a subscription also carries what the equalizers of a running
+/// take hear. A daemon from before they were measured reads a subscription
+/// that asks as one that does not, and a subscriber from before reads none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Analysis {
+    #[default]
+    Off,
+    On,
+}
+
 /// A request, without its version.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    /// Subscribe to hello, coalesced snapshots, and recording levels.
-    Subscribe,
+    /// Subscribe to hello, coalesced snapshots, and recording levels, and,
+    /// with `analysis` on, what a running take's equalizers hear.
+    Subscribe {
+        #[serde(default)]
+        analysis: Analysis,
+    },
     /// Stop the daemon after the connection handler acknowledges the request.
     Shutdown,
     /// Remove completed history while retaining pending entries.
@@ -178,7 +194,7 @@ impl<'a> Envelope<'a> {
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Reply(Box<Reply>),
-    Subscribe,
+    Subscribe(Analysis),
     Shutdown,
 }
 
@@ -186,12 +202,12 @@ pub(super) enum Action {
 pub(super) async fn answer(text: &str, commands: &mpsc::Sender<Command>) -> Action {
     match parse(text) {
         Err(message) => Action::Reply(Box::new(Reply::Error { message })),
-        Ok(Request::Subscribe) => Action::Subscribe,
+        Ok(Request::Subscribe { analysis }) => Action::Subscribe(analysis),
         Ok(Request::Shutdown) => Action::Shutdown,
         Ok(request) => {
             let (reply, answer) = oneshot::channel();
             let (command, reply_timeout) = match request {
-                Request::Subscribe | Request::Shutdown => {
+                Request::Subscribe { .. } | Request::Shutdown => {
                     unreachable!("long-lived requests are handled before command dispatch")
                 }
                 Request::ClearHistory => (Command::ClearHistory(reply), super::CONN_TIMEOUT),
@@ -258,7 +274,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
-    use super::{Action, Delivery, Envelope, Reply, Request, answer, parse};
+    use super::{Action, Analysis, Delivery, Envelope, Reply, Request, answer, parse};
     use crate::shortcut::HoldEdge;
 
     #[test]
@@ -380,6 +396,38 @@ mod tests {
                 r#"{"v":1,"type":"audio_library_get"}"#.to_string(),
                 requests.map(Ok),
                 replies
+            )
+        );
+    }
+
+    #[test]
+    fn a_subscription_asks_for_what_the_equalizers_hear_only_where_both_sides_know_of_it() {
+        /// The request as a daemon from before the equalizers were measured
+        /// reads it.
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Earlier {
+            Subscribe,
+        }
+
+        let asking = serde_json::to_string(&Envelope::new(&Request::Subscribe {
+            analysis: Analysis::On,
+        }))
+        .unwrap();
+        assert_eq!(
+            (
+                parse(r#"{"v":1,"type":"subscribe"}"#),
+                parse(&asking),
+                serde_json::from_str::<Earlier>(&asking).unwrap(),
+            ),
+            (
+                Ok(Request::Subscribe {
+                    analysis: Analysis::Off
+                }),
+                Ok(Request::Subscribe {
+                    analysis: Analysis::On
+                }),
+                Earlier::Subscribe,
             )
         );
     }

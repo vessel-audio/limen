@@ -112,10 +112,11 @@ async fn run_async(
         shortcuts,
         projection,
     );
+    let spectra = chains.spectra();
     actor.audio = Some(chains);
 
     // Do not accept until every actor and snapshot exists.
-    let watchers = ipc::Watchers::new(snapshots, shortcut_watch, levels);
+    let watchers = ipc::Watchers::new(snapshots, shortcut_watch, levels, spectra);
     let accept = ipc::spawn_accept_loop(
         socket.listener.take().expect("bound socket listener"),
         cmd_tx.clone(),
