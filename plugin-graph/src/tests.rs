@@ -422,3 +422,26 @@ fn validate_checks_the_topology_without_any_processor() {
         ]
     );
 }
+
+#[test]
+fn a_node_s_input_is_what_reached_it_in_the_last_block() {
+    let louder = spec(
+        vec![
+            NodeKind::Gain { db: 6. },
+            NodeKind::Eq {
+                bands: parametric_eq::starting_bands(),
+            },
+        ],
+        &[(0, 0, 2, 0), (2, 0, 3, 0), (3, 0, 1, 0)],
+    );
+    let mut graph = compile(&louder, vec![]).unwrap();
+    run(&mut graph, &RAMP);
+    let gained = RAMP[RAMP.len() - BLOCK..]
+        .iter()
+        .map(|sample| sample * 10f32.powf(6. / 20.))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (graph.input(3), graph.input(0), graph.input(9)),
+        (Some(gained.as_slice()), None, None)
+    );
+}

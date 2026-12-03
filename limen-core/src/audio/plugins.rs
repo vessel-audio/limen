@@ -21,6 +21,7 @@ use plugin_graph::{
 };
 use tokio::sync::watch;
 
+use super::analyzer::Spectrum;
 use super::chain::{Chain, FailureHook, GRAPH_BLOCK, GRAPH_CONFIG, GRAPH_RATE};
 use super::library::Library;
 use super::tuning::Tuning;
@@ -218,6 +219,8 @@ pub(crate) struct PluginChains {
     pub(super) test: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     /// The bands a running take's equalizers follow.
     pub(super) live: watch::Sender<Tuning>,
+    /// What a running take's equalizers hear.
+    pub(super) spectra: watch::Sender<Vec<Spectrum>>,
 }
 
 /// The worker executable: named by `LIMEN_VST_WORKER`, else `limen-vst-worker`
@@ -255,6 +258,7 @@ impl PluginChains {
             notify,
             test: Mutex::new(None),
             live: watch::channel(Tuning::new()).0,
+            spectra: watch::channel(Vec::new()).0,
         });
         let weak = Arc::downgrade(&chains);
         let spawned = std::thread::Builder::new()
@@ -366,7 +370,8 @@ impl PluginChains {
                 Some(
                     Chain::new(graph)
                         .with_hook(hook)
-                        .with_tuning(self.tuning(&rack)),
+                        .with_tuning(self.tuning(&rack))
+                        .with_analyzer(self.analyzer(&rack)),
                 )
             }
             Err(error) => {

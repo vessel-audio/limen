@@ -3,9 +3,11 @@
 //! and resamples in software (`coreaudio`, `resample`). Both deliver the same
 //! contract: 16 kHz mono s16le chunks.
 
+mod analyzer;
 mod chain;
 #[cfg(target_os = "macos")]
 mod coreaudio;
+mod fft;
 mod library;
 #[cfg(target_os = "linux")]
 mod pipewire;
@@ -22,6 +24,7 @@ pub(crate) use coreaudio::{Capture, FloatCapture};
 #[cfg(target_os = "linux")]
 pub(crate) use pipewire::{Capture, FloatCapture};
 
+pub use analyzer::Spectrum;
 pub(crate) use chain::Chain;
 pub use chain::GRAPH_RATE;
 pub use playback::Playback;

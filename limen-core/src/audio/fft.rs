@@ -1,5 +1,5 @@
 //! A radix-2 fast Fourier transform of a fixed size, for the
-//! [`super::Meter`]'s bands.
+//! [`super::Meter`]'s bands and the equalizers' [`super::Spectrum`].
 
 use std::f32::consts::TAU;
 

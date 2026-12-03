@@ -23,7 +23,7 @@ mod shortcut;
 mod task;
 mod usage;
 
-pub use audio::{BANDS, Bands, GRAPH_RATE, Level, Playback};
+pub use audio::{BANDS, Bands, GRAPH_RATE, Level, Playback, Spectrum};
 pub use backend::{
     Api, BoxFuture, ChatModel, Connection, Exchange, Finish, ModelBackend, PriceList, Reply, Shape,
     SignInPrompt, SignInStep, Subscription, Take, Transcriber, Transcript, Transient, Usage,

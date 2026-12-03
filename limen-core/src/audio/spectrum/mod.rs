@@ -6,10 +6,7 @@
 //! follows apple-like-waves' capsule spectrum
 //! (<https://github.com/kmgcc/apple-like-waves>, MIT, see `LICENSE` here).
 
-mod fft;
-
-use fft::Fft;
-
+use super::fft::Fft;
 use super::{Level, SAMPLE_RATE};
 
 /// How many bands the voice is measured in.
