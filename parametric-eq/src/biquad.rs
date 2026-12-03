@@ -115,6 +115,15 @@ impl Section {
         }
     }
 
+    /// The same filter state under `coefficients`, so that a band that is
+    /// changed goes on from where its signal was.
+    pub fn retuned(self, coefficients: Coefficients) -> Self {
+        Self {
+            coefficients,
+            ..self
+        }
+    }
+
     /// Filter `samples` where they are.
     pub fn run(&mut self, samples: &mut [f32]) {
         let Coefficients { b0, b1, b2, a1, a2 } = self.coefficients;

@@ -564,3 +564,123 @@ fn an_equalizer_in_the_rack_changes_a_tone_as_its_response_says_at_the_graphs_ra
         "measured {measured} dB, response says {expected} dB"
     );
 }
+
+/// `tone` through `graph` a block at a time, and `tune` between the first
+/// half and the second.
+fn tuned_halfway(
+    graph: &mut CompiledGraph,
+    tone: &[f32],
+    block: usize,
+    tune: impl FnOnce(&mut CompiledGraph),
+) -> Vec<f32> {
+    let run = |graph: &mut CompiledGraph, samples: &[f32]| {
+        samples
+            .chunks(block)
+            .flat_map(|chunk| {
+                let mut output = vec![0.; block];
+                graph.process(chunk, &mut output).unwrap();
+                output
+            })
+            .collect::<Vec<_>>()
+    };
+    let (first, second) = tone.split_at(tone.len() / 2);
+    let mut out = run(graph, first);
+    tune(graph);
+    out.extend(run(graph, second));
+    out
+}
+
+fn bell(gain_db: f32) -> Vec<Band> {
+    vec![Band {
+        shape: Shape::Bell,
+        frequency: 1_000.,
+        gain_db,
+        q: 1.4,
+        enabled: true,
+    }]
+}
+
+fn equalized(bands: Vec<Band>) -> CompiledGraph {
+    let spec = rack(vec![
+        Step::Gain {
+            id: 2,
+            name: None,
+            db: 0.,
+        },
+        Step::Eq {
+            id: 3,
+            name: None,
+            bands,
+        },
+    ])
+    .to_graph(&|_| unreachable!());
+    CompiledGraph::compile(
+        &spec,
+        GraphConfig {
+            input_channels: 1,
+            output_channels: 1,
+            block: 480,
+            sample_rate: 48_000,
+        },
+        HashMap::new(),
+    )
+    .unwrap()
+}
+
+fn tone_at(frequency: f32) -> Vec<f32> {
+    (0..48_000)
+        .map(|frame| (2. * std::f32::consts::PI * frequency * frame as f32 / 48_000.).sin() * 0.25)
+        .collect()
+}
+
+#[test]
+fn a_running_equalizer_is_retuned_between_blocks() {
+    let tone = tone_at(1_000.);
+    let out = tuned_halfway(&mut equalized(bell(0.)), &tone, 480, |graph| {
+        graph.tune(3, &bell(12.))
+    });
+    let rms = |samples: &[f32]| {
+        (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+    };
+    // Measured over the last quarter, once the filter has settled.
+    let quarter = tone.len() * 3 / 4;
+    let measured = 20. * (rms(&out[quarter..]) / rms(&tone[quarter..])).log10();
+    assert!((measured - 12.).abs() < 0.05, "measured {measured} dB");
+}
+
+#[test]
+fn tuning_a_node_that_is_not_an_equalizer_changes_nothing() {
+    let tone = tone_at(1_000.);
+    let untouched = tuned_halfway(&mut equalized(bell(6.)), &tone, 480, |_| {});
+    let tuned = tuned_halfway(&mut equalized(bell(6.)), &tone, 480, |graph| {
+        graph.tune(2, &bell(12.));
+        graph.tune(9, &bell(12.));
+    });
+    assert_eq!(tuned, untouched);
+}
+
+#[test]
+fn equalizers_are_found_at_any_depth() {
+    let eq = |id| Step::Eq {
+        id,
+        name: None,
+        bands: bell(id as f32),
+    };
+    let nested = rack(vec![
+        eq(2),
+        plugin(3),
+        group(
+            4,
+            vec![vec![eq(5)], vec![group(6, vec![vec![eq(7)], vec![]])]],
+        ),
+    ]);
+    let (two, five, seven) = (bell(2.), bell(5.), bell(7.));
+    assert_eq!(
+        nested.equalizers(),
+        vec![
+            (2, two.as_slice()),
+            (5, five.as_slice()),
+            (7, seven.as_slice())
+        ]
+    );
+}

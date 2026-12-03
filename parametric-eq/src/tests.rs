@@ -79,6 +79,47 @@ fn a_tone_is_changed_by_what_the_response_says() {
 }
 
 #[test]
+fn retuning_to_the_same_bands_halfway_goes_on_as_if_nothing_happened() {
+    let bands = [
+        band(Shape::LowCut, 80., 0., 0.71),
+        band(Shape::Bell, 1_000., 6., 1.4),
+    ];
+    let input = noise(BLOCK * 10);
+    let (first, second) = input.split_at(BLOCK * 5);
+    let mut retuned = Equalizer::new(&bands, RATE);
+    let mut output = run(&mut retuned, first);
+    retuned.retune(&bands, RATE);
+    output.extend(run(&mut retuned, second));
+    assert_eq!(output, run(&mut Equalizer::new(&bands, RATE), &input));
+}
+
+#[test]
+fn a_retuned_equalizer_changes_a_tone_as_its_new_bands_say() {
+    let (before, after) = (
+        [
+            band(Shape::Bell, 1_000., 0., 1.4),
+            band(Shape::LowCut, 80., 0., 0.71),
+        ],
+        [
+            band(Shape::Bell, 1_000., 12., 1.4),
+            band(Shape::LowCut, 80., 0., 0.71),
+        ],
+    );
+    let tone = (0..RATE as usize)
+        .map(|frame| (2. * std::f32::consts::PI * 1_000. * frame as f32 / RATE).sin() * 0.25)
+        .collect::<Vec<_>>();
+    let (first, second) = tone.split_at(BLOCK * 20);
+    let mut equalizer = Equalizer::new(&before, RATE);
+    run(&mut equalizer, first);
+    equalizer.retune(&after, RATE);
+    let output = run(&mut equalizer, second);
+    // Measured over the second half, once the filters have settled.
+    let half = second.len() / 2;
+    let measured = 20. * (rms(&output[half..]) / rms(&second[half..])).log10();
+    assert!((measured - 12.).abs() < 0.05, "measured {measured:.3} dB");
+}
+
+#[test]
 fn a_cut_with_a_butterworth_q_is_3_db_down_at_its_frequency() {
     let q = std::f32::consts::FRAC_1_SQRT_2;
     for shape in [Shape::LowCut, Shape::HighCut] {

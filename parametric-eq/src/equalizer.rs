@@ -4,10 +4,11 @@ use crate::band::Band;
 use crate::biquad::{Coefficients, Section};
 
 /// An equalizer built for one sample rate: the filters of the bands that act,
-/// one after another. It allocates nothing while processing.
+/// one after another, each with the place of its band. It allocates nothing
+/// while processing.
 #[derive(Debug, Clone)]
 pub struct Equalizer {
-    sections: Vec<Section>,
+    sections: Vec<(usize, Section)>,
 }
 
 impl Equalizer {
@@ -17,10 +18,32 @@ impl Equalizer {
         Self {
             sections: bands
                 .iter()
-                .filter(|band| band.acts())
-                .map(|band| Section::new(Coefficients::of(band, sample_rate)))
+                .enumerate()
+                .filter(|(_, band)| band.acts())
+                .map(|(index, band)| (index, Section::new(Coefficients::of(band, sample_rate))))
                 .collect(),
         }
+    }
+
+    /// Make it the equalizer `bands` make at `sample_rate`, between two
+    /// calls to [`Self::process`], without starting the signal over: a band
+    /// that acted before goes on from what its filter remembers, and one that
+    /// starts to act starts from silence.
+    pub fn retune(&mut self, bands: &[Band], sample_rate: f32) {
+        let before = std::mem::take(&mut self.sections);
+        self.sections = bands
+            .iter()
+            .enumerate()
+            .filter(|(_, band)| band.acts())
+            .map(|(index, band)| {
+                let coefficients = Coefficients::of(band, sample_rate);
+                let section = before.iter().find(|(kept, _)| *kept == index).map_or_else(
+                    || Section::new(coefficients),
+                    |(_, section)| section.clone().retuned(coefficients),
+                );
+                (index, section)
+            })
+            .collect();
     }
 
     /// Equalize a mono `input` into `output`, which is as long. What the
@@ -29,7 +52,7 @@ impl Equalizer {
         output.copy_from_slice(input);
         self.sections
             .iter_mut()
-            .for_each(|section| section.run(output));
+            .for_each(|(_, section)| section.run(output));
     }
 }
 
