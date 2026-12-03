@@ -177,6 +177,17 @@ pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<Ap
         SharedString::from(format!("{key}-slider")),
         SharedString::from(key),
     );
+    let value = div()
+        .id(level_id.clone())
+        .flex_shrink_0()
+        .w(px(width))
+        .flex();
+    // A gain's next to its slider, the room it leaves going before its
+    // card's switch; the rest end their column, as an editor's line up.
+    let value = match level {
+        Level::Gain(_) => value.justify_start(),
+        Level::Branch(..) | Level::Band(..) => value.justify_end(),
+    };
     div()
         .h_flex()
         .items_center()
@@ -216,12 +227,7 @@ pub(super) fn fader(view: &AppView, level: Level, label: String, cx: &Context<Ap
                 .accessibility_id(slider_id),
         )
         .child(
-            div()
-                .id(level_id.clone())
-                .flex_shrink_0()
-                .w(px(width))
-                .flex()
-                .justify_end()
+            value
                 .text_size(rems(CAPTION))
                 .font_medium()
                 .text_color(cx.theme().foreground)
