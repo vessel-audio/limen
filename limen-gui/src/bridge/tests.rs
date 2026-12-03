@@ -116,7 +116,7 @@ async fn shutdown_waits_for_socket_cleanup_before_reporting_stopped() {
         models: Arc::new(NoModels),
         host: limen_core::DaemonHost::Detached,
         signing: Default::default(),
-        tunes: tokio::sync::watch::channel(None).0,
+        tuner: super::tune::Tuner::new(paths.clone()).0,
     };
     handle_command(
         &env,
