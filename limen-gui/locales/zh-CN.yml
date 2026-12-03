@@ -98,7 +98,7 @@ about.menu: 关于
 connection.online: 后台服务就绪
 nav.routing: 音频路由
 routing.title: 音频路由
-routing.hint: "在转写之前，让声音先经过插件。将鼠标悬停在步骤上，点 + 即可在旁边添加插件；拖动步骤可将它们串联或并联。更改从下一次录音起生效。"
+routing.hint: "在转写之前，让声音先经过插件。将鼠标悬停在步骤上，点 + 即可在旁边添加插件；拖动步骤可将它们串联或并联。更改从下一次录音起生效；均衡器的频段调整会立即生效。"
 routing.add_gain: 添加增益
 routing.scanning: 正在读取插件列表…
 routing.no_plugins: 列表中没有效果插件。请在 设置 → 插件 中添加。

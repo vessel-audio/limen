@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use limen_core::Spectrum;
 use parametric_eq::starting_bands;
 use plugin_graph::{Branch, PluginRef, Rack, Sidechain, Step};
 
@@ -98,9 +99,26 @@ fn gallery() -> Rack {
     }
 }
 
+/// What a voice sounds like to the equalizer `node`, as a take would measure
+/// it: loudest about 250 Hz, falling away more steeply below than above, with
+/// a little unevenness, as a voice has.
+fn voice(node: u32) -> Spectrum {
+    let db = (0..96)
+        .map(|band| {
+            let frequency = 20. * 1_000f32.powf((band as f32 + 0.5) / 96.);
+            let below = (150. / frequency).log2().max(0.);
+            let above = (frequency / 400.).log2().max(0.);
+            let uneven = (band as f32 * 1.7).sin() * 3.;
+            (-30. - 18. * below - 7. * above + uneven).clamp(-96., 0.) as i8
+        })
+        .collect();
+    Spectrum { node, db }
+}
+
 /// The routing page in `scheme`, on the gallery: its start and its end, the
 /// last equalizer renamed by a double click on its name, and the panels of
-/// both equalizers, side by side, the last opened in front.
+/// both equalizers, side by side, the last opened in front, each over what it
+/// hears of a voice.
 fn routing(scheme: SystemScheme) -> Result<()> {
     let painted_dark = match scheme {
         SystemScheme::Unset => false,
@@ -109,6 +127,7 @@ fn routing(scheme: SystemScheme) -> Result<()> {
     let session = Session::launch(Launch {
         daemon: Daemon::Fake(Box::new(Scenario {
             rack: Some(gallery()),
+            spectra: vec![voice(6), voice(8)],
             ..Scenario::default()
         })),
         scheme,

@@ -70,7 +70,7 @@ fn other(ui: &mut Ui) -> AnyWindowHandle {
 
 /// Open the page on a rack of one flat equalizer, 2, open it with a double
 /// click on its card, and turn to its window.
-fn editing(ui: &mut Ui) {
+pub(super) fn editing(ui: &mut Ui) {
     open_with(ui, rack(vec![eq(2, starting_bands())]), vec![]);
     ui.double_click("step-2");
     presets_read(ui, vec![]);

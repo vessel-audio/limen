@@ -56,7 +56,7 @@ fn along(frequency: f32) -> f32 {
 }
 
 /// The frequency `along` the curve.
-fn frequency_at(along: f32) -> f32 {
+pub(super) fn frequency_at(along: f32) -> f32 {
     let (low, high) = (*FREQUENCIES.start(), *FREQUENCIES.end());
     low * (high / low).powf(along.clamp(0., 1.))
 }
@@ -178,17 +178,19 @@ impl Render for Held {
 struct Pulled(StepId, usize);
 
 /// The editor's curve of the equalizer `id`, as tall as its window leaves
-/// room for, with a point for each of `bands` (as its sliders have them), the
-/// picked one, `picked`, in the coral of a selection. Pressing a point picks
-/// its band; dragging it moves the band's frequency, and its gain when it has
+/// room for, over `spectrum`, what the equalizer hears while a take runs it,
+/// with a point for each of `bands` (as its sliders have them), the picked
+/// one, `picked`, in the coral of a selection. Pressing a point picks its
+/// band; dragging it moves the band's frequency, and its gain when it has
 /// one, which are saved once, where it is let go, with the band turned on if
 /// it was off.
-pub(super) fn editor_curve(
+pub(super) fn editor_curve<Heard: IntoElement>(
     id: StepId,
     bands: &[Band],
     picked: usize,
+    spectrum: Option<Heard>,
     cx: &mut Context<AppView>,
-) -> impl IntoElement + use<> {
+) -> impl IntoElement + use<Heard> {
     let theme = cx.theme();
     let (muted, plot) = (theme.muted_foreground, theme.muted);
     let names = NAMED.map(|(frequency, name)| {
@@ -234,6 +236,7 @@ pub(super) fn editor_curve(
         .min_h(px(MIN_HEIGHT))
         .rounded_lg()
         .bg(plot)
+        .children(spectrum)
         .child(response(bands.to_vec(), Look::Editor, cx))
         .children(names)
         .children(points)

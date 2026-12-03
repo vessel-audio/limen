@@ -1,14 +1,71 @@
-//! An equalizer in a take that is running: dragging one of its bands retunes
-//! it as the drag goes, saving nothing until the band is let go.
+//! An equalizer in a take that is running: its editor shows what it hears
+//! behind its curve, and dragging one of its bands retunes it as the drag
+//! goes, saving nothing until the band is let go.
 
 use gpui_kit::{TestAppContext, point};
 use parametric_eq::{Band, starting_bands};
 use plugin_graph::Rack;
 
-use super::eq::{eq, presets_read};
+use limen_core::Spectrum;
+
+use super::eq::{editing, eq, presets_read};
 use super::routing::{open_with, rack, saved};
 use super::{Daemon, Ui};
-use crate::bridge::{AudioRequest, BridgeCommand};
+use crate::bridge::{AudioRequest, BridgeCommand, BridgeEvent};
+use crate::model::Msg;
+
+/// The daemon telling what equalizer `node` hears, as a take runs it.
+fn hearing(ui: &mut Ui, nodes: &[u32]) {
+    let spectra = nodes
+        .iter()
+        .map(|node| Spectrum {
+            node: *node,
+            db: vec![-40; 96],
+        })
+        .collect();
+    ui.receive(BridgeEvent::Msg(Msg::Spectra(spectra)));
+}
+
+#[gpui_kit::test]
+fn what_an_equalizer_hears_shows_behind_its_curve_in_its_panel_while_a_take_runs_it(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    open_with(
+        &mut ui,
+        rack(vec![eq(2, starting_bands()), eq(3, starting_bands())]),
+        vec![],
+    );
+    ui.click("edit-here-2");
+    presets_read(&mut ui, vec![]);
+    let shown = |ui: &mut Ui, nodes: &[u32]| {
+        hearing(ui, nodes);
+        ui.try_find("eq-2-spectrum").is_some()
+    };
+    let (before, another, its_own, over) = (
+        ui.try_find("eq-2-spectrum").is_some(),
+        shown(&mut ui, &[3]),
+        shown(&mut ui, &[3, 2]),
+        shown(&mut ui, &[]),
+    );
+    assert_eq!(
+        (before, another, its_own, over),
+        (false, false, true, false)
+    );
+}
+
+#[gpui_kit::test]
+fn what_an_equalizer_hears_shows_behind_its_curve_in_its_window_too(cx: &mut TestAppContext) {
+    let mut ui = Ui::connected(cx, Daemon::default());
+    editing(&mut ui);
+    hearing(&mut ui, &[2]);
+    let shown = ui.try_find("eq-2-spectrum").is_some();
+    hearing(&mut ui, &[]);
+    assert_eq!(
+        (shown, ui.try_find("eq-2-spectrum").is_some()),
+        (true, false)
+    );
+}
 
 #[gpui_kit::test]
 fn a_bands_point_retunes_its_equalizer_as_it_is_dragged_and_is_saved_where_it_is_let_go(

@@ -12,6 +12,7 @@ use gpui_kit::*;
 use parametric_eq::{Band, Shape};
 use plugin_graph::StepId;
 
+use super::analyzer::analyzer;
 use super::curve::{editor_curve, shown_bands};
 use super::presets::toolbar;
 use crate::a11y;
@@ -55,7 +56,8 @@ pub(super) fn editor(
     let saved = view.routing.bands(id)?.to_vec();
     let bands = shown_bands(view, id, &saved, cx);
     let picked = view.routing.band_of(id).min(bands.len().saturating_sub(1));
-    let curve = editor_curve(id, &bands, picked, cx);
+    let spectrum = analyzer(view, id, &bands, cx);
+    let curve = editor_curve(id, &bands, picked, spectrum, cx);
     let band = bands
         .get(picked)
         .map(|band| controls(view, id, (picked, bands.len()), band, cx));

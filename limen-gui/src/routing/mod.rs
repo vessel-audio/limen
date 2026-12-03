@@ -18,7 +18,7 @@ mod picker;
 mod setting;
 mod state;
 
-pub use eq::Editors;
+pub use eq::{Analyzers, Editors};
 pub(crate) use eq::{floating, presets_answered};
 pub use level::Levels;
 pub use naming::Inputs;

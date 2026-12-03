@@ -11,6 +11,7 @@
 //! The filtering itself is the `parametric-eq` crate's, which knows nothing
 //! of Limen, so the editor draws the same response the audio runs through.
 
+mod analyzer;
 mod curve;
 mod editor;
 mod edits;
@@ -25,6 +26,7 @@ use plugin_graph::StepId;
 
 use crate::app::AppView;
 
+pub use analyzer::Analyzers;
 pub(super) use curve::{Look, response, shown_bands};
 pub(super) use panel::dock;
 pub(crate) use panel::floating;
