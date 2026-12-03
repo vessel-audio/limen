@@ -7,6 +7,7 @@ use std::sync::Arc;
 use plugin_graph::{CompiledGraph, Failure, GraphConfig, Resampler};
 use tokio::sync::{mpsc, watch};
 
+use super::analyzer::Analyzer;
 use super::tuning::Tuning;
 use super::{Level, Meter, SAMPLE_RATE};
 
@@ -52,6 +53,8 @@ pub(crate) struct Chain {
     hook: Option<FailureHook>,
     /// The bands its equalizers follow while it runs.
     tuning: Option<watch::Receiver<Tuning>>,
+    /// What its equalizers hear, told after each chunk.
+    analyzer: Option<Analyzer>,
 }
 
 impl Chain {
@@ -66,6 +69,7 @@ impl Chain {
             emitted: 0,
             hook: None,
             tuning: None,
+            analyzer: None,
         }
     }
 
@@ -78,6 +82,12 @@ impl Chain {
     /// Retune its equalizers as `tuning` says, from the next chunk on.
     pub fn with_tuning(mut self, tuning: watch::Receiver<Tuning>) -> Self {
         self.tuning = Some(tuning);
+        self
+    }
+
+    /// Tell `analyzer` what its equalizers hear, after each chunk.
+    pub fn with_analyzer(mut self, analyzer: Analyzer) -> Self {
+        self.analyzer = Some(analyzer);
         self
     }
 
@@ -101,6 +111,9 @@ impl Chain {
             // The graph's buffers are the ones given to it, so a size
             // mismatch is impossible here.
             let _ = self.graph.process(block, &mut self.block_out);
+            self.analyzer
+                .iter_mut()
+                .for_each(|analyzer| analyzer.hear(&self.graph));
             let drop = self.skip.min(GRAPH_BLOCK);
             self.skip -= drop;
             self.down.push(&self.block_out[drop..], &mut converted);
@@ -113,6 +126,7 @@ impl Chain {
     pub fn feed(&mut self, samples: &[f32]) -> Vec<i16> {
         self.fed += samples.len();
         let out = quantize(&self.run(samples));
+        self.analyzer.iter().for_each(Analyzer::publish);
         self.emitted += out.len();
         out
     }

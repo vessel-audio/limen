@@ -356,6 +356,18 @@ impl CompiledGraph {
             .collect()
     }
 
+    /// What `node` took in, the sum of the wires into it, in the block last
+    /// processed: its first channel, a block long. `None` for a node that
+    /// takes nothing in, as the input does, or that is not in the graph.
+    /// Read between calls to [`Self::process`].
+    pub fn input(&self, node: NodeId) -> Option<&[f32]> {
+        self.steps
+            .iter()
+            .find(|step| step.id == node)?
+            .input
+            .get(..self.config.block)
+    }
+
     /// Retune the built-in equalizer `node` to `bands` between two blocks,
     /// its filters going on from what they remember. A node that is not one,
     /// or that failed and is passed through, is left as it is.
