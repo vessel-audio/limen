@@ -17,7 +17,7 @@ use super::routing::{
 use super::{Daemon, Ui};
 use crate::bridge::{AudioRequest, BridgeCommand, BridgeEvent, PresetRequest};
 
-fn eq(id: u32, bands: Vec<Band>) -> Step {
+pub(super) fn eq(id: u32, bands: Vec<Band>) -> Step {
     Step::Eq {
         id,
         name: None,
@@ -44,7 +44,7 @@ fn with_band(index: usize, band: Band) -> Rack {
 
 /// Answer the read of the presets an editor asks for as it opens, as the
 /// bridge would, with `saved`.
-fn presets_read(ui: &mut Ui, saved: Vec<Preset>) {
+pub(super) fn presets_read(ui: &mut Ui, saved: Vec<Preset>) {
     let sent = ui.sent();
     match sent.as_slice() {
         [

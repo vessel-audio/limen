@@ -15,6 +15,7 @@ mod plugins;
 mod resample;
 mod spectrum;
 mod test_take;
+mod tuning;
 
 #[cfg(target_os = "macos")]
 pub(crate) use coreaudio::{Capture, FloatCapture};

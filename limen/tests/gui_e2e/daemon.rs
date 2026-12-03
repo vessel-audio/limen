@@ -345,6 +345,11 @@ async fn connection(stream: UnixStream, daemon: Arc<Mutex<Daemon>>, paths: &Path
             }
             None => no_audio(),
         },
+        // No take runs here, so a retune has nothing to change.
+        v1::Request::AudioEqTune { .. } => match daemon.lock().await.scenario.rack {
+            Some(_) => v1::Reply::Ok,
+            None => no_audio(),
+        },
         v1::Request::AudioLibraryFolders { .. }
         | v1::Request::AudioLibraryScan
         | v1::Request::AudioLibraryAdd { .. }

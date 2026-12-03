@@ -19,9 +19,11 @@ use plugin_graph::{
     CompiledGraph, GraphError, NodeId, PluginRef, PortLayout, ProcessError, Processor, Rack,
     Sidechain,
 };
+use tokio::sync::watch;
 
 use super::chain::{Chain, FailureHook, GRAPH_BLOCK, GRAPH_CONFIG, GRAPH_RATE};
 use super::library::Library;
+use super::tuning::Tuning;
 use crate::config::{
     Paths, delete_plugin_state, load_plugin_state, load_rack, save_plugin_state, save_rack,
 };
@@ -214,6 +216,8 @@ pub(crate) struct PluginChains {
     notify: fn(&str, &str),
     /// Stops the test recording in progress, if any.
     pub(super) test: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    /// The bands a running take's equalizers follow.
+    pub(super) live: watch::Sender<Tuning>,
 }
 
 /// The worker executable: named by `LIMEN_VST_WORKER`, else `limen-vst-worker`
@@ -250,6 +254,7 @@ impl PluginChains {
             failures: Failures::default(),
             notify,
             test: Mutex::new(None),
+            live: watch::channel(Tuning::new()).0,
         });
         let weak = Arc::downgrade(&chains);
         let spawned = std::thread::Builder::new()
@@ -358,7 +363,11 @@ impl PluginChains {
                         .join("; ");
                     notify("Limen", &format!("Passed through, not processed. {told}"));
                 });
-                Some(Chain::new(graph).with_hook(hook))
+                Some(
+                    Chain::new(graph)
+                        .with_hook(hook)
+                        .with_tuning(self.tuning(&rack)),
+                )
             }
             Err(error) => {
                 tracing::warn!(error = %error, "audio graph unusable; recording without it");
@@ -647,6 +656,7 @@ impl PluginChains {
             }
         }
         state.loaded.retain(|node, _| kept.contains(node));
+        self.retune(&rack);
         Ok(self.describe(rack, &state))
     }
 
@@ -675,7 +685,7 @@ impl PluginChains {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::fs;
 
     use plugin_graph::{Branch, PluginRef, Rack, Sidechain, Step};
@@ -683,7 +693,7 @@ mod tests {
     use super::PluginChains;
     use crate::config::{Paths, load_rack, save_rack};
 
-    pub(super) fn scratch(name: &str) -> Paths {
+    pub(in crate::audio) fn scratch(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("limen-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -695,11 +705,11 @@ mod tests {
         }
     }
 
-    pub(super) fn registry(paths: Paths) -> std::sync::Arc<PluginChains> {
+    pub(in crate::audio) fn registry(paths: Paths) -> std::sync::Arc<PluginChains> {
         PluginChains::new(paths, |_, _| {})
     }
 
-    pub(super) fn plugin_of(bundle: String, sidechain: Sidechain) -> Step {
+    pub(in crate::audio) fn plugin_of(bundle: String, sidechain: Sidechain) -> Step {
         Step::Plugin {
             id: 2,
             plugin: PluginRef {
@@ -712,7 +722,7 @@ mod tests {
         }
     }
 
-    pub(super) fn plugin_rack_of(bundle: String) -> Rack {
+    pub(in crate::audio) fn plugin_rack_of(bundle: String) -> Rack {
         Rack {
             steps: vec![plugin_of(bundle, Sidechain::Off)],
         }

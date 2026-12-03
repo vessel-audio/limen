@@ -24,3 +24,5 @@ objc2-foundation.workspace = true
 # Headless GPUI windows and element observation for the in-process UI tests.
 gpui-kit = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
+# Reading the requests a fake daemon is sent.
+serde_json.workspace = true

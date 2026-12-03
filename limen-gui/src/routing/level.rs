@@ -13,9 +13,13 @@ use gpui_kit::component::slider::{Slider, SliderScale, SliderState};
 use gpui_kit::component::{ActiveTheme, StyledExt};
 use gpui_kit::*;
 
+use plugin_graph::Step;
+
 use super::diagram::CAPTION;
+use super::eq::shown_bands;
 use super::setting::{Level, Param};
 use crate::app::AppView;
+use crate::bridge::AudioRequest;
 
 /// A level's slider, and what follows it.
 struct Fader {
@@ -87,14 +91,30 @@ pub(super) fn follow(view: &mut AppView, window: &mut Window, cx: &mut Context<A
                         .step(step)
                         .default_value(db)
                 });
-                // Held, a move only redraws the value; otherwise it came
-                // from the rack, which saves nothing, or from assistive
-                // technology, which is saved.
+                // Held, a move redraws the value, and a band's retunes its
+                // equalizer in a take that is running, saving nothing;
+                // otherwise it came from the rack, which saves nothing, or
+                // from assistive technology, which is saved.
                 let observing = cx.observe(&slider, move |this, slider, cx| {
-                    if !this.routing.holds(level) {
-                        let request = this.routing.set_level(level, slider.read(cx).value().end());
-                        this.send_audio(request);
-                    }
+                    let request = match (this.routing.holds(level), level) {
+                        (true, Level::Band(eq, ..)) => {
+                            match this.routing.rack.as_ref().and_then(|rack| rack.step(eq)) {
+                                Some(Step::Eq { bands, .. }) => Some(AudioRequest::Tune {
+                                    node: eq,
+                                    bands: shown_bands(this, eq, bands, cx),
+                                }),
+                                Some(
+                                    Step::Plugin { .. } | Step::Gain { .. } | Step::Parallel { .. },
+                                )
+                                | None => None,
+                            }
+                        }
+                        (true, Level::Gain(_) | Level::Branch(..)) => None,
+                        (false, Level::Gain(_) | Level::Branch(..) | Level::Band(..)) => {
+                            this.routing.set_level(level, slider.read(cx).value().end())
+                        }
+                    };
+                    this.send_audio(request);
                     cx.notify();
                 });
                 faders.insert(
