@@ -1504,6 +1504,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpal"
+version = "0.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+dependencies = [
+ "alsa",
+ "block2 0.6.2",
+ "coreaudio-rs",
+ "dasp_sample",
+ "jni 0.22.4",
+ "js-sys",
+ "libc",
+ "mach2 0.6.0",
+ "ndk",
+ "ndk-context",
+ "num-derive",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4692,7 +4722,7 @@ dependencies = [
  "anyhow",
  "clap",
  "core-foundation 0.10.1",
- "cpal",
+ "cpal 0.18.2",
  "crossbeam-channel",
  "directories",
  "dirs 7.0.0",
@@ -5484,6 +5514,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
+ "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
@@ -8801,7 +8832,7 @@ name = "vessel-capture"
 version = "0.1.0"
 source = "git+https://github.com/vessel-audio/vessel-capture?rev=9fc07ab2ed58ab6a0e5cbb9d81846ba0a881fc31#9fc07ab2ed58ab6a0e5cbb9d81846ba0a881fc31"
 dependencies = [
- "cpal",
+ "cpal 0.17.3",
  "crossbeam-channel",
 ]
 
