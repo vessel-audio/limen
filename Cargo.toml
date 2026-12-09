@@ -72,7 +72,7 @@ zbus = { version = "6.1.0", default-features = false, features = [
   "tokio",
 ] }
 # macOS backends (limen-core, cfg(target_os = "macos") only).
-cpal = "0.17"
+cpal = "0.18"
 enigo = { version = "0.6", default-features = false }
 global-hotkey = "0.7"
 core-foundation = "0.10"
